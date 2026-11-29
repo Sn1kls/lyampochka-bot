@@ -130,6 +130,21 @@ def test_archive_links_by_day() -> None:
     assert entries[date(2026, 10, 17)][0].startswith(f"{SITE}/Content/Uploads/")
 
 
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://www.hoe.com.ua/post/prognoz-gpv-na-29-listopada.html",  # 29.11
+        "http://hoe.com.ua/post/prognoz-gpv-na-29-listopada.html#top",
+    ],
+)
+def test_archive_links_to_the_site_keep_only_the_path(link: str) -> None:
+    page = f'<a href="{link}" target="_blank">Графік погодинних відключень 29.11.2026</a>'
+
+    entries = parse_archive(page, ARCHIVE_URL)
+
+    assert entries == {date(2026, 11, 29): [f"{SITE}/post/prognoz-gpv-na-29-listopada.html"]}
+
+
 def test_news_titles_name_the_day() -> None:
     days = (date(2026, 11, 27), date(2026, 11, 28))
 
@@ -179,6 +194,23 @@ async def test_todays_schedule_comes_from_its_post(client: HoeClient) -> None:
     assert schedules[0].created_at == NOW
     assert schedules[0].slots["13:00"] == "1"
     assert schedules[0].slots["12:30"] == "0"
+
+
+@respx.mock
+async def test_the_archive_and_the_news_name_one_post_by_two_hosts(client: HoeClient) -> None:
+    # 29.11: the archive filed the post under www.hoe.com.ua, the news list under hoe.com.ua.
+    archive = fixture_text("hoe_archive.html").replace(
+        POST_27_URL, POST_27_URL.replace("//", "//www.")
+    )
+    respx.get(ARCHIVE_URL).respond(text=archive)
+    respx.get(NEWS_URL).respond(
+        text='<a href="/post/prognoz-gpv-na-27-listopada.html">Прогноз ГПВ на 27 листопада</a>'
+    )
+    respx.get(POST_27_URL).respond(text=fixture_text("hoe_post_addition.html"))
+
+    schedules = await client.fetch_schedules(ADDRESS, "hoe:6.1")
+
+    assert [schedule.day for schedule in schedules] == [date(2026, 11, 27)]
 
 
 @respx.mock
