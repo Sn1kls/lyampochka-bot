@@ -7,7 +7,7 @@ no outages) or «Додаткові години …» added on top of the block
 import html
 import re
 from datetime import date, datetime
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from poweron.core.ports import ApiSchemaError
 
@@ -45,12 +45,19 @@ MONTHS = {
 def parse_archive(page: str, base_url: str) -> dict[date, list[str]]:
     """Every entry's link by day; a day may have several (in October each update was a picture).
 
-    Filed by hand, hours after the post (27.11: the 28.11 post was out at 20:00, not filed).
+    Filed by hand, hours after the post (27.11: the 28.11 post was out at 20:00, not filed),
+    and once under www. (29.11): a link to the site keeps only its path, so it matches the
+    news list's link to the same post.
     """
+    site = urlsplit(base_url).hostname
     entries: dict[date, list[str]] = {}
     for link, day in _ARCHIVE_ENTRY.findall(page):
         parsed = datetime.strptime(day, "%d.%m.%Y").date()
-        entries.setdefault(parsed, []).append(urljoin(base_url, html.unescape(link)))
+        url = urlsplit(urljoin(base_url, html.unescape(link)))
+        same_site = (url.hostname or "").removeprefix("www.") == site
+        entries.setdefault(parsed, []).append(
+            urljoin(base_url, url.path) if same_site else url.geturl()
+        )
     return entries
 
 
