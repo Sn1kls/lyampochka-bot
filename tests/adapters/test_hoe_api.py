@@ -460,3 +460,16 @@ def test_a_dot_after_the_subqueue_number_is_read() -> None:
     ]
     assert blocks(subqueues["1.1"])[0] == ("00:00", "01:00")
     assert blocks(subqueues["1.2"])[-1] == ("21:00", "24:00")
+
+
+def test_spaces_around_the_interval_dash_are_read() -> None:
+    """1.12 23:45 in production: «Підчерга 2.2 - 00:00 - 02:00» in an addition."""
+    subqueues = parse_post(fixture_text("hoe_post_spaced.html"))
+
+    assert blocks(subqueues["2.2"]) == [
+        ("00:00", "02:00"),
+        ("08:00", "10:00"),
+        ("13:00", "17:00"),
+        ("21:00", "24:00"),
+    ]
+    assert blocks(subqueues["4.1"])[0] == ("02:00", "05:00")
