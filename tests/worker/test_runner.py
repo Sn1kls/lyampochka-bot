@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 
 import pytest
 
@@ -62,8 +63,12 @@ async def test_stop_interrupts_the_wait_between_runs() -> None:
 class FakePolling:
     def __init__(self, error: Exception | None = None) -> None:
         self.error = error
+        self.providers: Callable[[str], bool] | None = None
 
-    async def poll(self, *_: object) -> None:
+    async def poll(
+        self, now: object, should_stop: object, providers: Callable[[str], bool]
+    ) -> None:
+        self.providers = providers
         if self.error is not None:
             raise self.error
 
@@ -82,6 +87,17 @@ async def test_the_heartbeat_follows_a_finished_poll() -> None:
     await runner.poll_then_beat(FakePolling(), heartbeat, asyncio.Event())  # type: ignore[arg-type]
 
     assert heartbeat.beats == 1
+
+
+async def test_the_slow_poll_leaves_lviv_to_the_fast_one() -> None:
+    polling = FakePolling()
+
+    await runner.poll_then_beat(polling, None, asyncio.Event())  # type: ignore[arg-type]
+
+    assert polling.providers is not None
+    assert polling.providers("toe")
+    assert not polling.providers("loe")
+    assert runner.polled_fast("loe")
 
 
 async def test_a_crashed_poll_skips_the_heartbeat() -> None:

@@ -53,7 +53,7 @@ make down              # stop
 | `BOT_TOKEN` | the token from BotFather |
 | `ADMIN_CHAT_ID` | your own chat id: alerts and `/status` go here. [@userinfobot](https://t.me/userinfobot) will tell you yours |
 | `CONTACT` | your email or @username. It goes into the User-Agent, so the utility can reach you if the bot bothers their API |
-| `POLL_INTERVAL_SEC` | how often to check for new schedules, 300 seconds by default |
+| `POLL_INTERVAL_SEC` | how often to check for new schedules, 300 seconds by default; Lviv has its own one-minute loop (`FAST_POLL_INTERVAL` in `worker/runner.py`) |
 
 Everything else in `.env.example` works out of the box. Data lives in the `data` Docker volume, and the bot needs about 200 MB of RAM.
 

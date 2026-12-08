@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import UTC, datetime
 
+from poweron.core.domain.providers import LOE
 from poweron.core.ports import Heartbeat
 from poweron.core.services.announcements import Announcements
 from poweron.core.services.backups import Backups
@@ -26,6 +27,9 @@ BACKUP_INTERVAL = 600.0
 NUDGE_INTERVAL = 600.0
 VOE_CATALOG_AGE_INTERVAL = 86400.0
 POLL_JITTER = 20.0
+# Lviv's users notice a change within minutes; its source is one cached text, so a minute is cheap.
+# No jitter: a pass sooner than the client's 60 s cache would learn nothing.
+FAST_POLL_INTERVAL = 60.0
 MIN_DELAY = 1.0
 
 
@@ -53,6 +57,13 @@ async def run_worker(
                 stop,
                 poll_interval,
                 POLL_JITTER,
+            )
+        )
+        group.create_task(
+            repeat(
+                lambda: polling.poll(datetime.now(UTC), stop.is_set, polled_fast),
+                stop,
+                FAST_POLL_INTERVAL,
             )
         )
         if voe_catalog_age is not None:
@@ -106,9 +117,13 @@ async def poll_then_beat(
     polling: Polling, heartbeat: Heartbeat | None, stop: asyncio.Event
 ) -> None:
     """The heartbeat follows a finished poll: it says the worker runs, not that every fetch worked."""
-    await polling.poll(datetime.now(UTC), stop.is_set)
+    await polling.poll(datetime.now(UTC), stop.is_set, lambda provider: not polled_fast(provider))
     if heartbeat is not None:
         await heartbeat.beat()
+
+
+def polled_fast(provider: str) -> bool:
+    return provider == LOE
 
 
 async def repeat(

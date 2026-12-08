@@ -425,6 +425,16 @@ async def test_polling_stops_between_subqueues_when_asked(
     assert len(source.requested) == 1
 
 
+async def test_poll_fetches_only_the_providers_it_is_given(
+    repository: SqlRepository, source: FakeSource
+) -> None:
+    await subscribe(repository, "101", queues=("4.1", "loe:5.1"))
+
+    await Polling(repository, source).poll(NOW, providers=lambda provider: provider == "loe")
+
+    assert source.requested == ["loe:5.1"]
+
+
 async def test_update_flags_a_reminder_it_made_stale(
     repository: SqlRepository, source: FakeSource, notifier: FakeNotifier
 ) -> None:

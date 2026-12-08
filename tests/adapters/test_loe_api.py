@@ -204,6 +204,39 @@ async def test_a_failed_pass_is_not_retried_by_every_subqueue(client: LoeClient)
 
 
 @respx.mock
+async def test_a_down_source_is_asked_again_only_after_five_minutes(
+    client: LoeClient, clock: FakeClock
+) -> None:
+    today = respx.get(TODAY_URL).respond(503)
+
+    for wait in (0, 61, 238):
+        clock.monotonic_now += wait
+        with pytest.raises(SourceUnavailable):
+            await client.fetch_schedules(ADDRESS, "loe:1.1")
+    assert today.call_count == 3  # the retries of the first pass only
+
+    clock.monotonic_now += 2
+    with pytest.raises(SourceUnavailable):
+        await client.fetch_schedules(ADDRESS, "loe:1.1")
+    assert today.call_count == 6
+
+
+@respx.mock
+async def test_a_schema_error_is_asked_again_after_a_minute(
+    client: LoeClient, clock: FakeClock
+) -> None:
+    today, _ = mock_items({"rawHtml": None}, {"rawHtml": None})
+    with pytest.raises(ApiSchemaError):
+        await client.fetch_schedules(ADDRESS, "loe:1.1")
+
+    clock.monotonic_now += 61
+    with pytest.raises(ApiSchemaError):
+        await client.fetch_schedules(ADDRESS, "loe:1.1")
+
+    assert today.call_count == 2
+
+
+@respx.mock
 async def test_an_item_of_an_unexpected_shape_is_a_schema_error(client: LoeClient) -> None:
     mock_items({"rawHtml": None}, EMPTY_ITEM)
 
