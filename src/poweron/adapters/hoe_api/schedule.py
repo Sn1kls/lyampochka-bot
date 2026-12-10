@@ -100,8 +100,9 @@ def parse_post(page: str) -> dict[str, str]:
     additions: list[dict[str, str]] = []
     for block in re.split(r"<hr\s*/?>", page[start:]):
         lines = _lines(block)
-        subqueues = _block_subqueues(lines)
-        if any(_ADDITION in line for line in lines):
+        is_addition = any(_ADDITION in line for line in lines)
+        subqueues = _block_subqueues(lines, is_addition)
+        if is_addition:
             if not subqueues:
                 raise ApiSchemaError("hoe post: additional hours with no subqueue")
             additions.append(subqueues)
@@ -122,7 +123,7 @@ def _lines(block: str) -> list[str]:
     return [line for line in (" ".join(raw.split()) for raw in text.splitlines()) if line]
 
 
-def _block_subqueues(lines: list[str]) -> dict[str, str]:
+def _block_subqueues(lines: list[str], is_addition: bool) -> dict[str, str]:
     found: dict[str, str] = {}
     for line in lines:
         if not line.startswith("Підчерга"):
@@ -133,17 +134,20 @@ def _block_subqueues(lines: list[str]) -> dict[str, str]:
         subqueue = match.group(1)
         if subqueue in found:
             raise ApiSchemaError(f"hoe post: subqueue {subqueue} twice in a block")
-        found[subqueue] = _slots(match.group("intervals") or "")
+        found[subqueue] = _slots(match.group("intervals") or "", is_addition)
     return found
 
 
-def _slots(intervals: str) -> str:
+def _slots(intervals: str, is_addition: bool) -> str:
     codes = [ON] * SLOTS_PER_DAY
     for interval in _INTERVAL.finditer(intervals):
         start_hour, start_minute, end_hour, end_minute = map(int, interval.groups())
         start, end = start_hour * 2 + start_minute // 30, end_hour * 2 + end_minute // 30
         if end == 0 < start:  # «22:00-00:00» ends at midnight; «00:00-00:00» is garbage
             end = SLOTS_PER_DAY
+        # A typo like «22:00-22:00» (10.12) adds nothing; in a full list it may hide an outage.
+        if is_addition and 0 < start == end < SLOTS_PER_DAY:
+            continue
         if not 0 <= start < end <= SLOTS_PER_DAY:
             raise ApiSchemaError(f"hoe post: bad interval {interval.group(0)!r}")
         codes[start:end] = [OFF] * (end - start)
