@@ -5,11 +5,14 @@ no outages) or «Додаткові години …» added on top of the block
 """
 
 import html
+import logging
 import re
 from datetime import date, datetime
 from urllib.parse import urljoin, urlsplit
 
 from poweron.core.ports import ApiSchemaError
+
+logger = logging.getLogger(__name__)
 
 SUBQUEUES = frozenset(f"{queue}.{half}" for queue in range(1, 7) for half in (1, 2))
 SLOTS_PER_DAY = 48
@@ -134,11 +137,11 @@ def _block_subqueues(lines: list[str], is_addition: bool) -> dict[str, str]:
         subqueue = match.group(1)
         if subqueue in found:
             raise ApiSchemaError(f"hoe post: subqueue {subqueue} twice in a block")
-        found[subqueue] = _slots(match.group("intervals") or "", is_addition)
+        found[subqueue] = _slots(match.group("intervals") or "", is_addition, subqueue)
     return found
 
 
-def _slots(intervals: str, is_addition: bool) -> str:
+def _slots(intervals: str, is_addition: bool, subqueue: str) -> str:
     codes = [ON] * SLOTS_PER_DAY
     for interval in _INTERVAL.finditer(intervals):
         start_hour, start_minute, end_hour, end_minute = map(int, interval.groups())
@@ -147,6 +150,7 @@ def _slots(intervals: str, is_addition: bool) -> str:
             end = SLOTS_PER_DAY
         # A typo like «22:00-22:00» (10.12) adds nothing; in a full list it may hide an outage.
         if is_addition and 0 < start == end < SLOTS_PER_DAY:
+            logger.warning("hoe post: empty interval %r of %s skipped", interval.group(0), subqueue)
             continue
         if not 0 <= start < end <= SLOTS_PER_DAY:
             raise ApiSchemaError(f"hoe post: bad interval {interval.group(0)!r}")
