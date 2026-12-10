@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from datetime import date, datetime
 
@@ -92,6 +93,21 @@ def test_partial_full_lists_of_the_site() -> None:
     assert blocks(subqueues["2.1"]) == [("19:00", "22:00")]
 
 
+def test_an_empty_interval_adds_nothing(caplog: pytest.LogCaptureFixture) -> None:
+    # 10.12, update of 19:30: «Підчерга 1.2 – 22:00-22:00.» next to a real addition.
+    with caplog.at_level(logging.WARNING):
+        subqueues = parse_post(
+            post(
+                addition("Підчерга 1.2 – 22:00-22:00.", "Підчерга 2.1 – 20:00-21:00."),
+                full_list("Підчерга 1.2 – 15:00-18:00.", "Підчерга 2.1 – 16:00-20:00."),
+            )
+        )
+
+    assert blocks(subqueues["1.2"]) == [("15:00", "18:00")]
+    assert blocks(subqueues["2.1"]) == [("16:00", "21:00")]
+    assert "1.2" in caplog.text and "22:00-22:00" in caplog.text
+
+
 def test_the_text_below_the_newest_list_is_not_read() -> None:
     subqueues = parse_post(
         post(full_list("Підчерга 1.1 – 10:00-12:00."), "<p>Будь-що, навіть Підчерга 9.9</p>")
@@ -113,6 +129,11 @@ def test_the_text_below_the_newest_list_is_not_read() -> None:
         post(full_list("Підчерга 1.1 – 10:15-12:00.")),
         post(full_list("Підчерга 1.1 – 12:00-10:00.")),
         post(full_list("Підчерга 1.1 – 00:00-00:00.")),
+        post(full_list("Підчерга 1.1 – 24:00-24:00.")),
+        # Only an addition may carry an empty interval: in a full list it may hide an outage.
+        post(full_list("Підчерга 1.1 – 22:00-22:00.")),
+        post(addition("Підчерга 1.1 – 00:00-00:00."), full_list("Підчерга 1.1 – 10:00-12:00.")),
+        post(addition("Підчерга 1.1 – 24:00-24:00."), full_list("Підчерга 1.1 – 10:00-12:00.")),
         post(full_list("Підчерга 1.1 – 10:00-12:00.", "Підчерга 1.1 – 14:00-16:00.")),
     ],
 )
