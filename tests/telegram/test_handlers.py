@@ -16,6 +16,8 @@ from aiogram.methods import (
     TelegramMethod,
 )
 from aiogram.types import (
+    CallbackQuery,
+    InaccessibleMessage,
     InlineKeyboardMarkup,
     Message,
     MessageId,
@@ -24,11 +26,13 @@ from aiogram.types import (
     Update,
     User,
 )
+from aiogram.types import Chat as ChatType
 
 from poweron.adapters.db.repository import SqlRepository
 from poweron.adapters.telegram import keyboards, texts
-from poweron.adapters.telegram.bot import build_dispatcher
+from poweron.adapters.telegram.bot import build_dispatcher, create_bot
 from poweron.adapters.telegram.handlers import display_name
+from poweron.adapters.telegram.middleware import alert
 from poweron.core.domain.diff import data_hash
 from poweron.core.domain.models import (
     AlertKind,
@@ -230,7 +234,7 @@ class Chat:
     ) -> None:
         self.subscriptions = SettingsSubscriptions(repository, alerts)
         self.session = RecordingSession()
-        self.bot = Bot("123:abc", session=self.session)
+        self.bot = create_bot("123:abc", self.session)
         self.dispatcher: Dispatcher = build_dispatcher(
             self.subscriptions,
             {
@@ -476,6 +480,85 @@ async def test_pressing_a_button_twice_ignores_the_unmodified_message(chat: Chat
     )
 
     await chat.press(keyboards.Pick(kind="city", index=0, generation=1))
+
+
+def answer_too_late(chat: Chat) -> None:
+    chat.session.errors[AnswerCallbackQuery] = TelegramBadRequest(
+        AnswerCallbackQuery(callback_query_id="1"),
+        "Bad Request: query is too old and response timeout expired or query ID is invalid",
+    )
+
+
+async def test_a_press_answered_too_late_still_does_its_job(chat: Chat) -> None:
+    """12.12 in production: a button pressed during a deploy reached the new container too late."""
+    await add_address(chat, "5")
+    answer_too_late(chat)
+
+    await chat.press_button(texts.BUTTON_SAVE)
+
+    assert chat.sent_texts()[-1] == texts.ADDED.format(label="Дім")
+
+
+async def test_an_alert_too_late_for_a_popup_comes_as_a_message(chat: Chat) -> None:
+    """A deploy forgets the wizard, so its buttons pressed meanwhile are both stale and late."""
+    await chat.say("/start")
+    answer_too_late(chat)
+
+    await chat.press(keyboards.Pick(kind="city", index=0, generation=1))
+
+    assert chat.sent_texts()[-1] == texts.STALE_BUTTON
+
+
+async def test_a_late_alert_reaches_the_chat_of_an_inaccessible_message(
+    chat: Chat,
+) -> None:
+    message = InaccessibleMessage(chat=ChatType(**CHAT), message_id=1)
+    callback = CallbackQuery(
+        id="1", from_user=User(**USER), chat_instance="x", message=message
+    ).as_(chat.bot)
+    message.as_(chat.bot)
+    answer_too_late(chat)
+
+    await alert(callback, texts.STALE_BUTTON)
+
+    assert chat.sent_texts() == [texts.STALE_BUTTON]
+
+
+@pytest.mark.parametrize("shortcut", ["add", "remove"])
+async def test_a_slow_shortcut_does_not_close_the_flow_opened_after_it(
+    chat: Chat, shortcut: keyboards.ActionName
+) -> None:
+    """Updates that piled up during a deploy are handled side by side."""
+    await chat.say("/start")
+    make_request = chat.session.make_request
+
+    async def open_wizard_meanwhile(
+        bot: Bot,
+        method: TelegramMethod[Any],
+        timeout: int | None = None,  # noqa: ASYNC109
+    ) -> Any:
+        if isinstance(method, AnswerCallbackQuery):
+            chat.session.make_request = make_request  # type: ignore[method-assign]
+            await chat.say("/add")
+            await chat.press(keyboards.Region(provider=TOE))
+        return await make_request(bot, method, timeout)
+
+    chat.session.make_request = open_wizard_meanwhile  # type: ignore[assignment]
+    await chat.press(keyboards.Action(name=shortcut))
+
+    await chat.say("бережанка")
+
+    assert chat.sent_texts()[-1] == texts.ASK_STREET.format(city="Бережанка")
+
+
+async def test_other_answer_errors_are_not_swallowed(chat: Chat) -> None:
+    await start_city_search(chat, "бер")
+    chat.session.errors[AnswerCallbackQuery] = TelegramBadRequest(
+        AnswerCallbackQuery(callback_query_id="1"), "Bad Request: MESSAGE_TOO_LONG"
+    )
+
+    with pytest.raises(TelegramBadRequest):
+        await chat.press(keyboards.Pick(kind="city", index=0, generation=1))
 
 
 async def test_other_telegram_errors_are_not_swallowed(chat: Chat) -> None:
