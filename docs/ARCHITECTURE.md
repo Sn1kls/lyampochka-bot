@@ -37,7 +37,7 @@ oblenergo ──fetch──▶ Polling ──version + outbox rows (one transact
 | `adapters/telegram/` | `handlers.py` (commands, FSM for the `/add` wizard, rename and feedback), `render.py` (payload → HTML), `keyboards.py`, `texts.py` (all Ukrainian), `notifier.py` |
 | `import_voe.py` | CLI that loads the weekly Volyn address → queue export |
 | `import_voe_outages.py` | CLI that swaps the Volyn outages snapshot, piped from the Mac every 15 min into the running bot container |
-| `scripts/` | live probes (`probe*.py`), Volyn export/sync, deploy, simulate, restore |
+| `scripts/` | live probes (`probe*.py`), Volyn export/sync, deploy, simulate, restore, admin one-offs (`list_users`, `add_volyn_address`) |
 
 Import-linter (`pyproject.toml`) enforces it: `core` sees only stdlib and pydantic, and adapters never import each other.
 
