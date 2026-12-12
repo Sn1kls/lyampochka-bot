@@ -466,3 +466,8 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 
 - Alert in production on 0.19.1: «hoe post: unexpected subqueue line 'Підчерга 5.1. - 00:00-01:00'», then `SCHEDULE_STALE`. The 28.11 23:50 addition put a dot after the number.
 - Fix: the subqueue line accepts an optional dot after the number. Regression test on the production post (`hoe_post_dotted.html`).
+
+## 2026-12-12: Khmelnytskyi «9:00-10:00»
+
+- Alert in production: «hoe post: unexpected subqueue line 'Підчерга 4.1 – 9:00-10:00'». The 12.12 8:50 addition wrote the hour without its leading zero.
+- Fix: the hour may have one digit. Regression test on the production post (`hoe_post_short_hour.html`).
