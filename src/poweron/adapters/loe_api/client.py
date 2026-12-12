@@ -16,13 +16,15 @@ from poweron.adapters.paced_http import PacedHttp
 from poweron.core.domain.models import KYIV, Address, Building, City, DaySchedule, Street
 from poweron.core.domain.providers import LOE, plain_subqueue, scoped_subqueue
 from poweron.core.domain.schedule import day_slots
-from poweron.core.ports import ApiSchemaError, SourceError
+from poweron.core.ports import ApiSchemaError, SourceError, SourceUnavailable
 
 CONTENT_API = "https://api.loe.lviv.ua/api"
 POWER_API = "https://power-api.loe.lviv.ua/api"
 # The site's "photo-grafic" menu: today's and tomorrow's schedule text.
 SCHEDULE_ITEMS = (238, 256)
 CACHE_SECONDS = 60.0
+# A down source is asked once per 5 minutes, not on every one-minute pass with its retries.
+DOWN_SECONDS = 300.0
 NO_SCHEDULE = {"", "Не входить"}
 
 logger = logging.getLogger(__name__)
@@ -138,7 +140,8 @@ class LoeClient:
             try:
                 schedules = await self._fetch_schedules(today)
             except SourceError as error:
-                self._failure = (self._monotonic() + CACHE_SECONDS, error)
+                wait = DOWN_SECONDS if isinstance(error, SourceUnavailable) else CACHE_SECONDS
+                self._failure = (self._monotonic() + wait, error)
                 raise
             self._failure = None
             self._current = (self._monotonic() + CACHE_SECONDS, today, schedules)
