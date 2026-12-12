@@ -1152,7 +1152,7 @@ wheels = [
 
 [[package]]
 name = "poweron"
-version = "0.19.6"
+version = "0.19.7"
 source = { editable = "." }
 dependencies = [
     { name = "aiogram" },
