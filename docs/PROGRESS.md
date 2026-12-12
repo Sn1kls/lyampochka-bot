@@ -471,3 +471,9 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 
 - Alert in production: «hoe post: unexpected subqueue line 'Підчерга 4.1 – 9:00-10:00'». The 12.12 8:50 addition wrote the hour without its leading zero.
 - Fix: the hour may have one digit. Regression test on the production post (`hoe_post_short_hour.html`).
+
+## 2026-12-12: Button presses during a deploy
+
+- Sentry alert right after the 0.20.0 deploy: `TelegramBadRequest: query is too old` in `_respond`. A day button pressed while the container restarted was answered too late, and the handler died before showing the schedule. The same would lose the confirmation of a saved address.
+- Fix: `create_bot` registers a session middleware that ignores exactly this error for `answerCallbackQuery`, so the handler goes on. Text meant for a popup («кнопка застаріла», «сервіс не відповідає») then comes as a message. Other errors still raise.
+- Updates queued during a deploy are handled side by side, so the inline «add» and «remove» shortcuts now change the state before any request: a late one cannot close a flow opened after it.
