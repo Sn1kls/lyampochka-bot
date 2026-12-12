@@ -45,7 +45,7 @@ from poweron.core.services.status import Status
 from poweron.core.services.subscriptions import LastTrackedQueue, Subscriptions
 
 from . import keyboards, texts
-from .middleware import KnownUser
+from .middleware import KnownUser, alert
 from .notifier import message_ref
 from .render import (
     render_confirm,
@@ -152,7 +152,7 @@ async def on_source_error(event: ErrorEvent) -> None:
     if update.message is not None:
         await update.message.answer(texts.SOURCE_DOWN)
     elif update.callback_query is not None:
-        await update.callback_query.answer(texts.SOURCE_DOWN, show_alert=True)
+        await alert(update.callback_query, texts.SOURCE_DOWN)
 
 
 @router.message(Command("start"))
@@ -574,7 +574,7 @@ async def change_setting(
     subscriptions: Subscriptions,
 ) -> None:
     if callback_data.value not in keyboards.SETTING_VALUES.get(callback_data.field, ()):
-        await callback.answer(texts.STALE_BUTTON, show_alert=True)
+        await alert(callback, texts.STALE_BUTTON)
         return
     changes: dict[str, Any] = {
         callback_data.field: bool(callback_data.value)
@@ -606,17 +606,17 @@ async def change_tracking(
         None,
     )
     if queue is None:
-        await callback.answer(texts.STALE_BUTTON, show_alert=True)
+        await alert(callback, texts.STALE_BUTTON)
         return
     try:
         changed = await subscriptions.set_tracked(
             user_id, subscription.id, queue, tracked=callback_data.tracked
         )
     except LastTrackedQueue:
-        await callback.answer(texts.LAST_TRACKED_QUEUE, show_alert=True)
+        await alert(callback, texts.LAST_TRACKED_QUEUE)
         return
     except ValueError:  # the queues changed since the subscription was read
-        await callback.answer(texts.STALE_BUTTON, show_alert=True)
+        await alert(callback, texts.STALE_BUTTON)
         return
     if changed is None:
         await _respond(callback, texts.ADDRESS_GONE)
@@ -683,7 +683,7 @@ async def pick_region(
     catalogs: Mapping[str, Catalog],
 ) -> None:
     if callback_data.provider not in catalogs:
-        await callback.answer(texts.STALE_BUTTON, show_alert=True)
+        await alert(callback, texts.STALE_BUTTON)
         return
     await state.update_data(provider=callback_data.provider)
     await state.set_state(AddFlow.city)
@@ -703,14 +703,13 @@ async def run_action(
     subscriptions: Subscriptions,
 ) -> None:
     """The button stays on its message, so the flow starts in a new one below."""
-    await callback.answer()
     await _reset(state)  # like a menu button, any shortcut leaves an open wizard
-    if not isinstance(callback.message, Message):
-        return
-    if callback_data.name == "add":
-        await add(callback.message, state)
-    else:
-        await remove(callback.message, user_id, subscriptions)
+    if isinstance(callback.message, Message):
+        if callback_data.name == "add":
+            await add(callback.message, state)
+        else:
+            await remove(callback.message, user_id, subscriptions)
+    await callback.answer()  # last: a slow answer must not touch a flow opened meanwhile
 
 
 @router.callback_query(keyboards.Decision.filter(F.action.in_({"add", "remove"}) & ~F.accepted))
@@ -745,7 +744,7 @@ async def _current_data(
     """The wizard data, unless the button belongs to an older search (then the user is told)."""
     data = await state.get_data()
     if callback_data.generation != data.get("generation"):
-        await callback.answer(texts.STALE_BUTTON, show_alert=True)
+        await alert(callback, texts.STALE_BUTTON)
         return None
     return data
 
@@ -757,7 +756,7 @@ async def _picked_option(
     if data is None:
         return None
     if not 0 <= callback_data.index < len(data["options"]):
-        await callback.answer(texts.STALE_BUTTON, show_alert=True)
+        await alert(callback, texts.STALE_BUTTON)
         return None
     return data, data["options"][callback_data.index]
 
@@ -953,7 +952,7 @@ async def pick_queue(
         return
     if callback_data.index != -1:
         if not 0 <= callback_data.index < len(data["subqueues"]):
-            await callback.answer(texts.STALE_BUTTON, show_alert=True)
+            await alert(callback, texts.STALE_BUTTON)
             return
         await state.update_data(tracked=[data["subqueues"][callback_data.index]])
     await state.set_state(AddFlow.confirm)
@@ -1015,7 +1014,7 @@ async def save(
 
 @router.callback_query()
 async def stale_button(callback: CallbackQuery) -> None:
-    await callback.answer(texts.STALE_BUTTON, show_alert=True)
+    await alert(callback, texts.STALE_BUTTON)
 
 
 def _viewed_queues(subscription: Subscription, subqueue: str | None) -> list[str] | None:
