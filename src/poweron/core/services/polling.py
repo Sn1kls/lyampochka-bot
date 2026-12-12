@@ -29,6 +29,10 @@ def never_stop() -> bool:
     return False
 
 
+def every_provider(provider: str) -> bool:
+    return True
+
+
 class Polling:
     def __init__(
         self,
@@ -46,14 +50,25 @@ class Polling:
         self._new_attempts: dict[str, datetime] = {}
         self._lock = asyncio.Lock()
 
-    async def poll(self, now: datetime, should_stop: Callable[[], bool] = never_stop) -> None:
-        """Fetch every subscribed subqueue once and store new versions with their messages.
+    async def poll(
+        self,
+        now: datetime,
+        should_stop: Callable[[], bool] = never_stop,
+        providers: Callable[[str], bool] = every_provider,
+    ) -> None:
+        """Fetch every subscribed subqueue of `providers` once and store new versions with their
+        messages.
 
         `should_stop` is checked between subqueues, so a shutdown does not wait for the whole pass.
         """
         async with self._lock:
             by_subqueue, address_counts = await self._by_subqueue()
-            await self._poll_each(by_subqueue, address_counts, now, should_stop)
+            chosen = {
+                cherg_gpv: subscribers
+                for cherg_gpv, subscribers in by_subqueue.items()
+                if providers(provider_of(cherg_gpv))
+            }
+            await self._poll_each(chosen, address_counts, now, should_stop)
 
     async def poll_new(self, now: datetime, should_stop: Callable[[], bool] = never_stop) -> None:
         """Fetch only the subscribed subqueues that have no stored version yet, or whose last
