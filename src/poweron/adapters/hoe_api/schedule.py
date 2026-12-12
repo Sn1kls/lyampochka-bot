@@ -24,13 +24,13 @@ _ARCHIVE_ENTRY = re.compile(
 # A post appears twice in the list (picture and title); only the title has text.
 _NEWS_ENTRY = re.compile(r'href="(/post/[^"]+)"[^>]*>\s*([^<]+?)\s*<')
 _NEWS_DAY = re.compile(r"(?:ГПВ|[Пп]огодинні відключення) на (\d\d?) ([а-яіїє]+)")
-_TIME = r"\d\d:[03]0"
+_TIME = r"\d?\d:[03]0"  # «09:00», once «9:00»
 _SPAN = rf"{_TIME} ?- ?{_TIME}"  # «00:00-02:00», once «00:00 - 02:00»
 _SUBQUEUE_LINE = re.compile(
     rf"Підчерга ([1-6]\.[12])\.? [–-] (?:(?P<intervals>{_SPAN}(?:; {_SPAN})*)\.?"
     r"|вимкнень немає\.|без відключень\.)"
 )
-_INTERVAL = re.compile(r"(\d\d):(\d\d) ?- ?(\d\d):(\d\d)")
+_INTERVAL = re.compile(r"(\d\d?):(\d\d) ?- ?(\d\d?):(\d\d)")
 _ADDITION = "Додатков"  # «Додаткові години», once «Додатково години»
 # «За розпорядженням НЕК «Укренерго» 27.11.2026 р. …» or «… на 27 листопада (оновлено …)».
 _HEADER = "За розпорядженням"
