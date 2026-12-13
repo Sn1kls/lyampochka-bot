@@ -477,3 +477,9 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - Sentry alert right after the 0.20.0 deploy: `TelegramBadRequest: query is too old` in `_respond`. A day button pressed while the container restarted was answered too late, and the handler died before showing the schedule. The same would lose the confirmation of a saved address.
 - Fix: `create_bot` registers a session middleware that ignores exactly this error for `answerCallbackQuery`, so the handler goes on. Text meant for a popup («кнопка застаріла», «сервіс не відповідає») then comes as a message. Other errors still raise.
 - Updates queued during a deploy are handled side by side, so the inline «add» and «remove» shortcuts now change the state before any request: a late one cannot close a flow opened after it.
+
+## 2026-12-13: Backup over Telegram's limit
+
+- Alert in production: `BACKUP_FAILED`, `TelegramEntityTooLarge`. The database was encrypted as is and Fernet's base64 adds a third, so the 50 MB bot limit was reached at a database of ~37 MB; the Volyn catalogue alone is ~29 MB.
+- Fix: the database is zlib-compressed before encryption (file mark `PWB2`). `restore_backup.py` reads both new and older (`PWB1`) files. On a synthetic database with 257 k Volyn buildings: 41 MB gives 7 MB, was 55 MB.
+- Nothing prunes `outbox` and `schedule_versions`, so the database keeps growing; in the same test 112 MB still gives 21 MB.
