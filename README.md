@@ -8,7 +8,7 @@ Lyampochka ([@lyampochka_bot](https://t.me/lyampochka_bot)) does that for you. Y
 - lets you know when the schedule has been updated;
 - reminds you shortly before the power goes off and before it comes back.
 
-Right now it works for the Ternopil region (data from Ternopiloblenergo) and the Volyn region (data from Volynoblenergo). More regions are next (see [Roadmap](#roadmap)).
+Right now it works for five regions: Dnipropetrovsk (DTEK and CEK), Khmelnytskyi (Khmelnytskoblenergo), Lviv (Lvivoblenergo), Ternopil (Ternopiloblenergo) and Volyn (Volynoblenergo). More regions are next (see [Roadmap](#roadmap)).
 
 ## How it's built
 
