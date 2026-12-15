@@ -30,6 +30,9 @@ MAX_EXPORT_BYTES = 200_000_000
 MAX_LINE_BYTES = 4096
 MIN_KEPT_SHARE = 0.8
 IMPORT_CHUNK = 5000
+# The settlement list, written by every import: listing it from the 258k buildings reads the
+# whole table, up to 19 s from a cold disk. Apart from Catalog's "voe:cities", which expires.
+SETTLEMENTS_KEY = VOE_CACHE_PREFIX + "settlements"
 
 
 class CatalogImportRefused(Exception):
@@ -110,11 +113,17 @@ class VoeCatalog:
         self._engine = engine
 
     async def cities(self) -> list[City]:
-        query = select(
-            voe_buildings.c.settlement_id, voe_buildings.c.settlement, voe_buildings.c.district
-        ).distinct()
         async with self._engine.connect() as connection:
-            rows = (await connection.execute(query)).all()
+            rows = await connection.scalar(
+                select(catalog_cache.c.value).where(catalog_cache.c.key == SETTLEMENTS_KEY)
+            )
+            if rows is None:  # imported before the list was stored
+                query = select(
+                    voe_buildings.c.settlement_id,
+                    voe_buildings.c.settlement,
+                    voe_buildings.c.district,
+                ).distinct()
+                rows = (await connection.execute(query)).all()
         return [City(id=row[0], name=row[1], otg_name=f"{row[2]} р-н") for row in rows]
 
     async def streets(self, city_id: int) -> list[Street]:
@@ -168,6 +177,7 @@ class VoeCatalog:
         export), unless `force`.
         """
         new = _queues_by_building((_building_id(row), row.subqueue) for row in rows)
+        settlements = sorted({(row.settlement, row.district) for row in rows})
         async with self._engine.begin() as connection:
             stored = await connection.execute(
                 select(voe_buildings.c.building_id, voe_buildings.c.cherg_gpv)
@@ -187,9 +197,22 @@ class VoeCatalog:
                 delete(catalog_cache).where(catalog_cache.c.key.startswith(VOE_CACHE_PREFIX))
             )
             await connection.execute(
-                catalog_cache.insert().values(
-                    key=VOE_CATALOG_IMPORTED_KEY, value={"buildings": len(new)}, fetched_at=now
-                )
+                catalog_cache.insert(),
+                [
+                    {
+                        "key": VOE_CATALOG_IMPORTED_KEY,
+                        "value": {"buildings": len(new)},
+                        "fetched_at": now,
+                    },
+                    {
+                        "key": SETTLEMENTS_KEY,
+                        "value": [
+                            [stable_id(district, settlement), settlement, district]
+                            for settlement, district in settlements
+                        ],
+                        "fetched_at": now,
+                    },
+                ],
             )
         changed = sum(1 for key, found in new.items() if previous.get(key) != found)
         return ImportSummary(len(new), len(previous), changed)

@@ -176,6 +176,7 @@ Looked at from the owner's Mac on 2026-11-26 ~11:40 (fixtures `voe_outages_lutsk
 - 2026-11-26: rechecked from the server: energy.volyn.ua still 403 «Just a moment...»; inneti `pw_accidents`, `pw_accident_planeds`, `pw_cities` still `totalItems: 0`.
 - 2026-11-26: the challenge also covers `robots.txt` and `favicon.ico` for the server (`cf-mitigated: challenge`), so the rule is per IP, not per page. `robots.txt` (from the Mac) is `Allow: /`.
   - Through a VPN exit in Germany: 403 too. A Ukrainian VPN exit could not be tested (the tunnel did not carry the traffic). Whether a Ukrainian data-centre IP passes is still unknown; only a test from such a server answers it.
+  - 2026-12-15: the Mac got the same challenge through a VPN exit in Canada (`cf-ray …-YVR`), so the outages job failed and the bot showed no current Volyn outages. The job needs the Mac's own Ukrainian connection.
 - 2026-11-26: a real headless Chromium (Playwright 1.49, honest `HeadlessChrome` UA, no stealth) on the server stayed on «Just a moment...» for 30 s; the page holds a Turnstile challenge, and no `cf_clearance` was issued (only `__cf_bm`). Getting further would need stealth or a captcha solver, which we do not do.
 - 2026-11-26: the other Volyn hosts answer the server (200, no challenge): `ok.prosvitlo.com` (the household consumer cabinet, login only), `kabinet.prosvitlo.com` (ASTOR8: service centre, connections, contractors; its only outage screen, «Заявки на вимкнення», is for contractors), and the inneti API. None has public outage data.
   - Also: the server has 954 MB of RAM, too little to run Chromium next to the bot regularly anyway.
@@ -220,6 +221,7 @@ Looked at from the owner's Mac on 2026-11-26 ~11:40 (fixtures `voe_outages_lutsk
   - refused below 80 % of the stored buildings unless `--force`;
   - a row with an empty or over-long name is skipped and counted, so one odd address does not block every import; a file not in the export format is refused;
   - the cached Volyn lists (`voe:*` in `catalog_cache`) are dropped in the same transaction, so the wizard sees the new catalogue at once;
+  - the settlement list is stored with the import (`voe:settlements`): listing it from the buildings reads the whole table, up to 19 s from a cold disk;
   - runs as `python -m poweron.import_voe` in a short-lived container (`docker compose run --rm`), without aiogram: peak ~310 MB, was ~700 MB;
   - reports «N buildings (was M), K changed, S rows skipped» to stdout and, if anything changed, to the admin chat.
 - `VoeCatalogAge`: a daily admin alert when there was no import yet or the last one is older than 10 days.
