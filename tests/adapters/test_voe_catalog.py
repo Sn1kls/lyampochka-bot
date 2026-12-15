@@ -1,11 +1,14 @@
 import gzip
 import json
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from typing import Any
 
 import pytest
+from sqlalchemy import delete, event
 
 from poweron.adapters.db.repository import SqlRepository, create_engine
+from poweron.adapters.db.tables import catalog_cache
 from poweron.adapters.db.voe_catalog import (
     CatalogImportRefused,
     CatalogRow,
@@ -13,7 +16,8 @@ from poweron.adapters.db.voe_catalog import (
     parse_export,
 )
 from poweron.core.domain.models import Building
-from poweron.core.domain.providers import VOE_CATALOG_IMPORTED_KEY
+from poweron.core.domain.providers import VOE_CACHE_PREFIX, VOE_CATALOG_IMPORTED_KEY
+from poweron.core.services.catalog import Catalog
 from tests.services.conftest import NOW
 
 ROWS = [
@@ -154,6 +158,42 @@ async def test_a_reimport_drops_the_cached_volyn_lists(
 
     assert await repository.cached_catalog("voe:cities") is None
     assert await repository.cached_catalog("cities") is not None
+
+
+async def test_a_city_search_never_scans_the_buildings(
+    database_url: str, repository: SqlRepository
+) -> None:
+    """The scan reads the whole table from a cold disk: up to 19 s in production."""
+    engine = create_engine(database_url)
+    source = VoeCatalog(engine)
+    await source.replace(ROWS, NOW)
+    statements: list[str] = []
+    event.listen(
+        engine.sync_engine,
+        "before_cursor_execute",
+        lambda _connection, _cursor, statement, *_rest: statements.append(statement),
+    )
+
+    cities = await Catalog(repository, source, cache_prefix=VOE_CACHE_PREFIX).find_cities(
+        "ківерці", NOW + timedelta(days=2)
+    )
+    await engine.dispose()
+
+    assert [city.otg_name for city in cities] == ["Ковельський р-н", "Луцький р-н"]
+    assert statements
+    assert not [statement for statement in statements if "voe_buildings" in statement]
+
+
+async def test_cities_of_a_catalogue_imported_before_the_stored_list(catalog: VoeCatalog) -> None:
+    await catalog.replace(ROWS, NOW)
+    stored = await catalog.cities()
+    async with catalog._engine.begin() as connection:
+        await connection.execute(delete(catalog_cache))
+
+    found = await catalog.cities()
+
+    assert len(found) == 2
+    assert set(found) == set(stored)
 
 
 async def test_a_much_smaller_export_is_refused_unless_forced(catalog: VoeCatalog) -> None:

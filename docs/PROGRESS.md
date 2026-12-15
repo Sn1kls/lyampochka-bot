@@ -483,3 +483,9 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - Alert in production: `BACKUP_FAILED`, `TelegramEntityTooLarge`. The database was encrypted as is and Fernet's base64 adds a third, so the 50 MB bot limit was reached at a database of ~37 MB; the Volyn catalogue alone is ~29 MB.
 - Fix: the database is zlib-compressed before encryption (file mark `PWB2`). `restore_backup.py` reads both new and older (`PWB1`) files. On a synthetic database with 257 k Volyn buildings: 41 MB gives 7 MB, was 55 MB.
 - Nothing prunes `outbox` and `schedule_versions`, so the database keeps growing; in the same test 112 MB still gives 21 MB.
+
+## 2026-12-15: Slow Volyn city search
+
+- A user waited up to 19 s for an answer in `/add`. The cached city list lives 24 h, and the first Volyn search after that listed the settlements from all 258 k buildings: ~6800 page reads, slow when the server's disk cache is cold (under 1 s when warm). The cold disk is inferred from the page count, not measured in production.
+- Fix: the import stores the settlement list (`voe:settlements`) in its own transaction, and `VoeCatalog.cities` reads it: ~20 page reads on a synthetic catalogue of the same size. No migration. Until the first import after the deploy the old query still runs.
+- Found on the way: the outages job on the Mac gets a Cloudflare 403 while a foreign VPN is on (`docs/volyn-notes.md`, "Server access").
