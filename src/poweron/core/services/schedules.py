@@ -91,13 +91,15 @@ class Schedules:
         """
         windows: list[tuple[datetime, datetime | None]] = []
         for subqueue in subqueues:
-            intervals = await self._intervals(subqueue, now)
-            for index, interval in enumerate(intervals):
+            off_since = None
+            for interval in await self._intervals(subqueue, now):
                 if _is_outage(interval.state):
-                    powered = (
-                        later.start for later in intervals[index:] if later.state is SlotState.ON
-                    )
-                    windows.append((interval.start, next(powered, None)))
+                    off_since = off_since or interval.start
+                elif interval.state is SlotState.ON and off_since is not None:
+                    windows.append((off_since, interval.start))
+                    off_since = None
+            if off_since is not None:
+                windows.append((off_since, None))
         merged: list[tuple[datetime, datetime | None]] = []
         for start, end in sorted(windows, key=lambda window: window[0]):
             if merged:
