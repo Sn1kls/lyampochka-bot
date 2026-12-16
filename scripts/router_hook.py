@@ -11,10 +11,8 @@ or fails a call. Set up in README, "Router and agents". Standard library only, P
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import subprocess
 import sys
 import time
 from contextlib import suppress
@@ -51,8 +49,8 @@ def main() -> None:
 
 def run_hook(event: dict[str, str]) -> None:
     CACHE.mkdir(parents=True, exist_ok=True)
-    agent = f"{event.get('session_id')}/{event.get('agent_id')}"
-    told_file = CACHE / f"told-{hashlib.sha256(agent.encode()).hexdigest()[:16]}"
+    agent = f"{event.get('session_id')}-{event.get('agent_id')}"
+    told_file = CACHE / f"told-{''.join(filter(is_file_name_safe, agent))}"
     told = told_file.read_text() if told_file.exists() else ""
     refresh_in_background(REFRESH_SECONDS_WARNED if told else REFRESH_SECONDS)
     if age(ROUTERS) > CACHE_LIFE_SECONDS:
@@ -113,6 +111,8 @@ def all_clear(routers: list[dict[str, str | None]]) -> str:
 def refresh_in_background(after_seconds: float) -> None:
     if age(LAST_ASKED) < after_seconds or not os.environ.get("LYAMPOCHKA_SSH"):
         return
+    import subprocess  # here, as it is slow to load and most calls do not need it
+
     LAST_ASKED.touch()
     subprocess.Popen(
         [sys.executable, __file__, "--refresh"],
@@ -124,6 +124,8 @@ def refresh_in_background(after_seconds: float) -> None:
 
 
 def refresh() -> list[dict[str, str | None]]:
+    import subprocess
+
     target = os.environ.get("LYAMPOCHKA_SSH")
     if not target:
         sys.exit("set LYAMPOCHKA_SSH to the server, e.g. ubuntu@<server>")
@@ -150,6 +152,10 @@ def refresh() -> list[dict[str, str | None]]:
         if age(old) > 24 * 3600:
             old.unlink(missing_ok=True)
     return routers
+
+
+def is_file_name_safe(character: str) -> bool:
+    return character.isalnum() or character == "-"
 
 
 def age(path: Path) -> float:

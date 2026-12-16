@@ -8,7 +8,7 @@ from poweron.core.services.reminders import Reminders
 from poweron.core.services.router import RouterPower
 from poweron.core.services.schedules import Schedules
 from poweron.core.services.subscriptions import Subscriptions
-from tests.services.conftest import NOW, TODAY, TOMORROW, day_schedule
+from tests.services.conftest import NOW, TODAY, TOMORROW, day_schedule, subscribe
 from tests.services.test_reminders import OUTAGE_AT_20, SADOVA, TERNOPIL, save
 from tests.services.test_schedules import kyiv
 
@@ -31,12 +31,10 @@ def reminders(repository: SqlRepository) -> Reminders:
 
 
 @pytest.fixture
-async def subscription(subscriptions: Subscriptions) -> Subscription:
+async def subscription(repository: SqlRepository, subscriptions: Subscriptions) -> Subscription:
     """A watched address whose router runs from the mains."""
-    user_id = await subscriptions.register("telegram", "1", "telegram", "1", now=NOW)
-    added = await subscriptions.add(
-        user_id, "Дім", TERNOPIL, SADOVA, Building(1, "1", "4.1"), ["4.1"], ["4.1"], NOW
-    )
+    user_id = await subscribe(repository, "1")
+    [added] = await repository.user_subscriptions(user_id)
     watched = await subscriptions.watch_router(user_id, added.id, enabled=True)
     assert watched is not None
     return watched

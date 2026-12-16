@@ -1,6 +1,8 @@
+import json
+
 from poweron.adapters.db.repository import SqlRepository
 from poweron.core.services.subscriptions import Subscriptions
-from poweron.router_status import report
+from poweron.router_status import report, to_json
 from tests.services.conftest import TODAY, day_schedule, subscribe
 from tests.services.test_reminders import OUTAGE_AT_20, save
 from tests.services.test_schedules import kyiv
@@ -19,7 +21,7 @@ async def test_reports_the_owners_watched_addresses_in_kyiv_time(
 
     subscriptions = Subscriptions(repository)
     await subscriptions.watch_router(user_id, subscription.id, enabled=True)
-    assert await report(database_url, "101", now) == [
+    assert json.loads(to_json(await report(database_url, "101", now))) == [
         {
             "label": "Дім",
             "on_powerbank_since": None,
@@ -29,7 +31,7 @@ async def test_reports_the_owners_watched_addresses_in_kyiv_time(
     ]
 
     await subscriptions.set_powerbank(user_id, subscription.id, now)
-    assert await report(database_url, "101", now) == [
+    assert json.loads(to_json(await report(database_url, "101", now))) == [
         {
             "label": "Дім",
             "on_powerbank_since": "2026-10-17T19:45:00+03:00",

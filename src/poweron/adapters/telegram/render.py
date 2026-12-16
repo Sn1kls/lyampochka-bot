@@ -27,7 +27,6 @@ from poweron.core.domain.providers import (
     provider_of,
     region_of,
 )
-from poweron.core.services.router import POWERBANK_LIFE
 
 from . import texts
 
@@ -326,14 +325,14 @@ def render_router(subscription: Subscription, now: datetime) -> str:
     label = escape(subscription.label)
     if not subscription.watch_router:
         return texts.ROUTER_UNWATCHED.format(label=label)
-    if subscription.on_powerbank_since is None:
+    if subscription.on_powerbank_since is None or subscription.powerbank_until is None:
         return texts.ROUTER_ON_MAINS.format(label=label)
     since = subscription.on_powerbank_since.astimezone(KYIV)
     started_today = since.date() == now.astimezone(KYIV).date()
     return texts.ROUTER_ON_POWERBANK.format(
         label=label,
         since=f"{since:%H:%M}" if started_today else f"{since:%d.%m %H:%M}",
-        until=f"{(subscription.on_powerbank_since + POWERBANK_LIFE).astimezone(KYIV):%H:%M}",
+        until=f"{subscription.powerbank_until.astimezone(KYIV):%H:%M}",
     )
 
 

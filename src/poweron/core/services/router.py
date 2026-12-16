@@ -1,12 +1,9 @@
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from poweron.core.domain.models import Subscription
 from poweron.core.ports import Repository
 from poweron.core.services.schedules import Schedules
-
-# ponytail: the owner's guess, one for everyone; a per-address setting once others report theirs.
-POWERBANK_LIFE = timedelta(hours=4)
 
 
 @dataclass(frozen=True)
@@ -35,9 +32,13 @@ class RouterPower:
         ]
 
     async def _state(self, subscription: Subscription, now: datetime) -> RouterState:
-        since = subscription.on_powerbank_since
-        if since is not None:
-            return RouterState(subscription.label, since, since + POWERBANK_LIFE, None)
+        if subscription.on_powerbank_since is not None:
+            return RouterState(
+                subscription.label,
+                subscription.on_powerbank_since,
+                subscription.powerbank_until,
+                None,
+            )
         outages = [
             outage
             for queue in subscription.tracked_subqueues

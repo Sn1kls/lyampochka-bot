@@ -9,7 +9,8 @@ from poweron.core.services.schedules import Schedules
 
 logger = logging.getLogger(__name__)
 
-ROUTER_REMINDER_MINUTES = (5, 10)
+TO_POWERBANK_MINUTES = (5, 10)
+TO_MAINS_MINUTES = (5,)
 
 
 class Reminders:
@@ -99,7 +100,7 @@ def _router_messages(
     """
     on_powerbank = subscription.on_powerbank_since is not None
     kind = MessageKind.ROUTER_TO_MAINS if on_powerbank else MessageKind.ROUTER_TO_POWERBANK
-    steps = ROUTER_REMINDER_MINUTES[:1] if on_powerbank else ROUTER_REMINDER_MINUTES
+    steps = TO_MAINS_MINUTES if on_powerbank else TO_POWERBANK_MINUTES
     messages = []
     for event in events:
         minutes = math.ceil((event.earliest - now).total_seconds() / 60)

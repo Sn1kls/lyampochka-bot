@@ -97,6 +97,10 @@ class DaySchedule:
     slots: dict[str, str]
 
 
+# ponytail: the owner's guess, one for everyone; a per-address setting once others report theirs.
+POWERBANK_LIFE = timedelta(hours=4)
+
+
 class MessageKind(StrEnum):
     SCHEDULE_UPDATED = "schedule_updated"
     REMINDER_OFF = "reminder_off"
@@ -139,6 +143,12 @@ class Subscription:
     def has_switching(self) -> bool:
         """Only Ternopil publishes possible (switching) outages."""
         return self.provider == TOE
+
+    @property
+    def powerbank_until(self) -> datetime | None:
+        """When the router's powerbank is expected to be empty; None on the mains."""
+        since = self.on_powerbank_since
+        return None if since is None else since + POWERBANK_LIFE
 
     @property
     def instance_key(self) -> str:
