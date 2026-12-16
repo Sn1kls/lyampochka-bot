@@ -504,3 +504,8 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
   - `poweron.router_status` (JSON over ssh; ~80 MB, and 5–15 s on the production VM, nearly all of it imports, so the hook asks in the background) and the Claude Code hook `scripts/router_hook.py`.
 - Decisions (owner): a hook rather than an MCP server, since an agent has to remember to ask an MCP tool; MCP or an HTTP API comes later, on the same `RouterPower`. The switch can be confirmed ahead of time and holds until switched back. A powerbank lasts 4 hours for now; after that it counts as empty and the bot reminds of the next outage again. Unconfirmed means agents finish the step and start nothing long.
 - Known limits: an outage cancelled after the switch brings only the usual schedule update, and then the powerbank's own reminder; a button forgotten after one outage silences the reminders of another that starts within the same 4 hours, and keeps agents careful until it is pressed; after midnight with no schedule for the day yet, an outage still going on is not known; the bot knows only what was pressed; emergency outages are not in the schedule; only the owner's addresses reach the hook.
+
+## 2026-12-16: Volyn outages missing while the VPN was on
+
+- A user in Kivertsi reported no power after the scheduled outage had ended. The site listed an emergency on the building, but the bot's last snapshot was from 08:23: the Mac's VPN came on at 08:30 and every export after that got a Cloudflare 403.
+- Fix: no code; the owner excluded `energy.volyn.ua` from the VPN (`docs/volyn-notes.md`, "Server access"). Checked with the VPN on: the site sees Ukraine, other traffic leaves through Canada, and the export passes.
