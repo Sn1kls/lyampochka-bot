@@ -232,6 +232,7 @@ class Chat:
         alerts: Alerts | None = None,
         feedback: Feedback | None = None,
         outages: CurrentOutages | None = None,
+        router_pilot: frozenset[int] = frozenset(),
     ) -> None:
         self.subscriptions = SettingsSubscriptions(repository, alerts)
         self.session = RecordingSession()
@@ -249,6 +250,7 @@ class Chat:
             status=status,
             admin_chat_id=admin_chat_id,
             outages=outages,
+            router_pilot=router_pilot,
         )
         self._update_id = 0
 

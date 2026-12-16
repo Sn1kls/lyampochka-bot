@@ -1,7 +1,8 @@
 import os
+from typing import Annotated
 
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -23,3 +24,18 @@ class Settings(BaseSettings):
     backup_password: SecretStr | None = None
     sentry_dsn: SecretStr | None = None
     sentry_environment: str = "production"
+    router_pilot_ids: Annotated[frozenset[int], NoDecode] = frozenset()
+
+    @field_validator("router_pilot_ids", mode="before")
+    @classmethod
+    def _split_ids(cls, value: object) -> object:
+        """Plain "1,2" as well as "[1,2]": a wrong format would keep the whole bot from starting."""
+        if not isinstance(value, str):
+            return value
+        return [item for item in value.strip(" []").split(",") if item.strip()]
+
+    @property
+    def router_pilot(self) -> frozenset[int]:
+        """Chats that see the router feature; the owner always does."""
+        owner = () if self.admin_chat_id is None else (self.admin_chat_id,)
+        return self.router_pilot_ids.union(owner)

@@ -8,6 +8,7 @@ from poweron.core.domain.models import (
     CurrentOutage,
     DayView,
     Interval,
+    MessageKind,
     NextEvent,
     OutageKind,
     SlotState,
@@ -49,6 +50,11 @@ REGIONS = {
     HOE: texts.REGION_KHMELNYTSKYI,
 }
 OPERATORS = {DNEM: texts.OPERATOR_DNEM, CEK: texts.OPERATOR_CEK}
+ROUTER_REMINDERS: dict[str, str] = {
+    MessageKind.ROUTER_TO_POWERBANK: texts.ROUTER_TO_POWERBANK,
+    MessageKind.ROUTER_TO_MAINS: texts.ROUTER_TO_MAINS,
+    MessageKind.ROUTER_POWERBANK_LOW: texts.ROUTER_POWERBANK_LOW,
+}
 
 
 def _site(provider: str) -> tuple[str, str]:
@@ -319,6 +325,34 @@ def render_reminder(payload: Mapping[str, Any], *, power_on: bool) -> str:
         at_latest=_at(latest, f"{latest:%H:%M}") if latest else "",
     )
     return text + _for(payload)
+
+
+def render_router(subscription: Subscription, now: datetime) -> str:
+    label = escape(subscription.label)
+    if not subscription.watch_router:
+        return texts.ROUTER_UNWATCHED.format(label=label)
+    if subscription.on_powerbank_since is None or subscription.powerbank_until is None:
+        return texts.ROUTER_ON_MAINS.format(label=label)
+    since = subscription.on_powerbank_since.astimezone(KYIV)
+    started_today = since.date() == now.astimezone(KYIV).date()
+    template = (
+        texts.ROUTER_ON_POWERBANK
+        if subscription.on_powerbank(now)
+        else texts.ROUTER_POWERBANK_EMPTY
+    )
+    return template.format(
+        label=label,
+        since=f"{since:%H:%M}" if started_today else f"{since:%d.%m %H:%M}",
+        until=f"{subscription.powerbank_until.astimezone(KYIV):%H:%M}",
+    )
+
+
+def render_router_reminder(kind: str, payload: Mapping[str, Any]) -> str:
+    at = datetime.fromisoformat(payload["at"]).astimezone(KYIV)
+    text = ROUTER_REMINDERS[kind].format(minutes=payload["minutes"], at=_at(at, f"{at:%H:%M}"))
+    if payload["address_count"] > 1:
+        text += texts.FOR_ADDRESS.format(label=escape(payload["label"]))
+    return text
 
 
 def render_subqueues_changed(payload: Mapping[str, Any]) -> str:

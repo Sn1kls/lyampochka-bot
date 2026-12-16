@@ -97,10 +97,17 @@ class DaySchedule:
     slots: dict[str, str]
 
 
+# ponytail: the owner's guess, one for everyone; a per-address setting once others report theirs.
+POWERBANK_LIFE = timedelta(hours=4)
+
+
 class MessageKind(StrEnum):
     SCHEDULE_UPDATED = "schedule_updated"
     REMINDER_OFF = "reminder_off"
     REMINDER_ON = "reminder_on"
+    ROUTER_TO_POWERBANK = "router_to_powerbank"
+    ROUTER_TO_MAINS = "router_to_mains"
+    ROUTER_POWERBANK_LOW = "router_powerbank_low"
     SUBQUEUES_CHANGED = "subqueues_changed"
     PLANNED_WORK = "planned_work"
     MENU_UPDATED = "menu_updated"
@@ -124,6 +131,8 @@ class Subscription:
     remind_before_on_min: int
     created_at: datetime
     remind_exact: bool = False  # outage reminders count down to the sure OFF, not the possible one
+    watch_router: bool = False  # the user switches the router to a powerbank by hand
+    on_powerbank_since: datetime | None = None  # only while `watch_router`
 
     @property
     def provider(self) -> str:
@@ -135,6 +144,16 @@ class Subscription:
     def has_switching(self) -> bool:
         """Only Ternopil publishes possible (switching) outages."""
         return self.provider == TOE
+
+    @property
+    def powerbank_until(self) -> datetime | None:
+        """When the router's powerbank is expected to be empty; None on the mains."""
+        since = self.on_powerbank_since
+        return None if since is None else since + POWERBANK_LIFE
+
+    def on_powerbank(self, now: datetime) -> bool:
+        """False once it should be empty, even if the user never said the router is back."""
+        return self.powerbank_until is not None and now < self.powerbank_until
 
     @property
     def instance_key(self) -> str:
