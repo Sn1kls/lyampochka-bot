@@ -8,6 +8,13 @@ from poweron.core.domain.providers import TOE, provider_of
 from poweron.core.domain.text import normalise
 
 KYIV = ZoneInfo("Europe/Kyiv")
+# Kyiv hours when a message that can wait is kept until the morning.
+NIGHT_FROM, NIGHT_UNTIL = 22, 8
+
+
+def is_night(now: datetime) -> bool:
+    hour = now.astimezone(KYIV).hour
+    return hour >= NIGHT_FROM or hour < NIGHT_UNTIL
 
 
 class SlotState(StrEnum):
@@ -234,6 +241,7 @@ class AlertKind(StrEnum):
     BACKUP_FAILED = "backup_failed"
     VOE_CATALOG_STALE = "voe_catalog_stale"
     VOE_CATALOG_IMPORTED = "voe_catalog_imported"
+    VOE_OUTAGES_STALE = "voe_outages_stale"
     SCHEDULE_SUSPENDED = "schedule_suspended"
 
 

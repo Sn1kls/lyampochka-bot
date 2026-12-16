@@ -44,6 +44,7 @@ from poweron.core.services.current_outages import CurrentOutages
 from poweron.core.services.feedback import Feedback
 from poweron.core.services.groups import SubqueueChecker
 from poweron.core.services.notifications import Notifications
+from poweron.core.services.outages_age import VoeOutagesAge
 from poweron.core.services.planned_works import PlannedWorks
 from poweron.core.services.polling import Polling, SchedulesByProvider
 from poweron.core.services.reminders import Reminders
@@ -173,6 +174,7 @@ async def run(role: str, settings: Settings) -> None:
                         _backups(settings, repository, bot, alerts),
                         None if alerts is None else VoeCatalogAge(repository, alerts),
                         Announcements(repository),
+                        None if alerts is None else VoeOutagesAge(repository, alerts),
                     )
                 )
     finally:

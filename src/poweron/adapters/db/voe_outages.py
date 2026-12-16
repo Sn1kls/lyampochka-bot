@@ -6,7 +6,7 @@ energy.volyn.ua) and pipes its JSON into `python -m poweron.import_voe_outages`.
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError
@@ -16,11 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from poweron.adapters.db.tables import catalog_cache, voe_outages
 from poweron.adapters.db.voe_catalog import stable_id
 from poweron.core.domain.models import KYIV, OutageKind, PlannedWork
+from poweron.core.domain.providers import VOE_OUTAGES_MAX_AGE, VOE_OUTAGES_SNAPSHOT_KEY
 
-# Not under "voe:": the weekly catalogue import clears every key with that prefix.
-SNAPSHOT_KEY = "voe_outages:snapshot"
-# The Mac sends a snapshot every 15 minutes; one this old means it is asleep or offline.
-MAX_AGE = timedelta(hours=1)
 MAX_SNAPSHOT_BYTES = 5_000_000
 
 Name = Annotated[str, StringConstraints(min_length=1, max_length=128)]
@@ -112,7 +109,8 @@ def _from_kyiv(wall_clock: str) -> datetime:
 
 
 class VoeOutages:
-    """`CurrentOutageSource` for Volyn: the last snapshot, ignored once it is older than MAX_AGE."""
+    """`CurrentOutageSource` for Volyn: the last snapshot, ignored once it is older than
+    VOE_OUTAGES_MAX_AGE."""
 
     def __init__(
         self, engine: AsyncEngine, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
@@ -136,9 +134,11 @@ class VoeOutages:
     ) -> list[PlannedWork]:
         async with self._engine.connect() as connection:
             fetched_at = await connection.scalar(
-                select(catalog_cache.c.fetched_at).where(catalog_cache.c.key == SNAPSHOT_KEY)
+                select(catalog_cache.c.fetched_at).where(
+                    catalog_cache.c.key == VOE_OUTAGES_SNAPSHOT_KEY
+                )
             )
-            if fetched_at is None or fetched_at < self._clock() - MAX_AGE:
+            if fetched_at is None or fetched_at < self._clock() - VOE_OUTAGES_MAX_AGE:
                 return []
             rows = await connection.execute(
                 select(voe_outages).where(
@@ -167,11 +167,11 @@ class VoeOutages:
             if rows:
                 await connection.execute(voe_outages.insert(), [_values(row) for row in rows])
             await connection.execute(
-                delete(catalog_cache).where(catalog_cache.c.key == SNAPSHOT_KEY)
+                delete(catalog_cache).where(catalog_cache.c.key == VOE_OUTAGES_SNAPSHOT_KEY)
             )
             await connection.execute(
                 catalog_cache.insert().values(
-                    key=SNAPSHOT_KEY, value={"rows": len(rows)}, fetched_at=now
+                    key=VOE_OUTAGES_SNAPSHOT_KEY, value={"rows": len(rows)}, fetched_at=now
                 )
             )
 

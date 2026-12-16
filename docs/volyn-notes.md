@@ -226,4 +226,5 @@ Looked at from the owner's Mac on 2026-11-26 ~11:40 (fixtures `voe_outages_lutsk
   - runs as `python -m poweron.import_voe` in a short-lived container (`docker compose run --rm`), without aiogram: peak ~310 MB, was ~700 MB;
   - reports «N buildings (was M), K changed, S rows skipped» to stdout and, if anything changed, to the admin chat.
 - `VoeCatalogAge`: a daily admin alert when there was no import yet or the last one is older than 10 days.
+- `VoeOutagesAge`: one admin alert per gap when the outages snapshot is over an hour old (the bot hides it from then on). Quiet 22:00–08:00 Kyiv; a gap still open at 08:00 is reported then. A worker restart during a gap repeats the alert.
 - The database grows by ~29 MB with the catalogue. The nightly backup goes to Telegram, whose bot upload limit is 50 MB; it is compressed since 2026-12-13 (a database this size gives a file of ~7 MB).

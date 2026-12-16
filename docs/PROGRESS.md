@@ -509,3 +509,8 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 
 - A user in Kivertsi reported no power after the scheduled outage had ended. The site listed an emergency on the building, but the bot's last snapshot was from 08:23: the Mac's VPN came on at 08:30 and every export after that got a Cloudflare 403.
 - Fix: no code; the owner excluded `energy.volyn.ua` from the VPN (`docs/volyn-notes.md`, "Server access"). Checked with the VPN on: the site sees Ukraine, other traffic leaves through Canada, and the export passes.
+
+## 2026-12-16: Alert on a stale Volyn outages snapshot
+
+- The gap above was noticed only through a user's message: the bot hides a snapshot older than an hour without a word.
+- Done: `VoeOutagesAge` checks the snapshot every 5 minutes and tells the admin once per gap, quiet 22:00–08:00. The job's log has 20 gaps over an hour in 20 days, so about one alert a day on average.

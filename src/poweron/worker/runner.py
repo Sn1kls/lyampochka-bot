@@ -12,6 +12,7 @@ from poweron.core.services.backups import Backups
 from poweron.core.services.catalog_age import VoeCatalogAge
 from poweron.core.services.groups import SubqueueChecker
 from poweron.core.services.notifications import Notifications
+from poweron.core.services.outages_age import VoeOutagesAge
 from poweron.core.services.planned_works import PlannedWorks
 from poweron.core.services.polling import Polling
 from poweron.core.services.reminders import Reminders
@@ -26,6 +27,7 @@ PLANNED_WORKS_INTERVAL = 3600.0
 BACKUP_INTERVAL = 600.0
 NUDGE_INTERVAL = 600.0
 VOE_CATALOG_AGE_INTERVAL = 86400.0
+VOE_OUTAGES_AGE_INTERVAL = 300.0
 POLL_JITTER = 20.0
 # Lviv's users notice a change within minutes; its source is one cached text, so a minute is cheap.
 # No jitter: a pass sooner than the client's 60 s cache would learn nothing.
@@ -45,6 +47,7 @@ async def run_worker(
     backups: Backups | None = None,
     voe_catalog_age: VoeCatalogAge | None = None,
     announcements: Announcements | None = None,
+    voe_outages_age: VoeOutagesAge | None = None,
 ) -> None:
     """Runs the jobs until `stop` is set.
 
@@ -72,6 +75,14 @@ async def run_worker(
                     lambda: voe_catalog_age.check(datetime.now(UTC)),
                     stop,
                     VOE_CATALOG_AGE_INTERVAL,
+                )
+            )
+        if voe_outages_age is not None:
+            group.create_task(
+                repeat(
+                    lambda: voe_outages_age.check(datetime.now(UTC)),
+                    stop,
+                    VOE_OUTAGES_AGE_INTERVAL,
                 )
             )
         if announcements is not None:
