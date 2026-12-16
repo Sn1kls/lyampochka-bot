@@ -234,6 +234,7 @@ class AlertKind(StrEnum):
     BACKUP_FAILED = "backup_failed"
     VOE_CATALOG_STALE = "voe_catalog_stale"
     VOE_CATALOG_IMPORTED = "voe_catalog_imported"
+    VOE_OUTAGES_STALE = "voe_outages_stale"
     SCHEDULE_SUSPENDED = "schedule_suspended"
 
 
