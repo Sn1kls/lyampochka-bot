@@ -601,10 +601,7 @@ async def change_tracking(
     if subscription is None:
         await _respond(callback, texts.ADDRESS_GONE)
         return
-    queue = next(
-        (queue for queue in subscription.subqueues if plain_subqueue(queue) == callback_data.queue),
-        None,
-    )
+    queue = _queue_of(subscription, callback_data.queue)
     if queue is None:
         await alert(callback, texts.STALE_BUTTON)
         return
@@ -639,9 +636,9 @@ async def show_day(
         return
     now = _now()
     day = now.astimezone(KYIV).date() + timedelta(days=callback_data.offset)
-    viewed = _viewed_queues(subscription, callback_data.subqueue)
-    views = await schedules.day(subscription, day, viewed[0] if viewed else None)
-    text = render_day(subscription, views, day, now, viewed)
+    viewed = _queue_of(subscription, callback_data.subqueue)
+    views = await schedules.day(subscription, day, viewed)
+    text = render_day(subscription, views, day, now, [viewed] if viewed else None)
     if callback_data.offset == 0:
         text = await _with_outage(outages, subscription, now, text)
     await _respond(
@@ -1017,8 +1014,9 @@ async def stale_button(callback: CallbackQuery) -> None:
     await alert(callback, texts.STALE_BUTTON)
 
 
-def _viewed_queues(subscription: Subscription, subqueue: str | None) -> list[str] | None:
-    return [subqueue] if subqueue and subqueue in subscription.subqueues else None
+def _queue_of(subscription: Subscription, plain: str) -> str | None:
+    """The address's queue that a button names by its plain subqueue."""
+    return next((queue for queue in subscription.subqueues if plain_subqueue(queue) == plain), None)
 
 
 @router.message(AddFlow.queues, F.text)

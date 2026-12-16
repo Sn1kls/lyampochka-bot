@@ -33,6 +33,7 @@ from poweron.adapters.telegram import keyboards, texts
 from poweron.adapters.telegram.bot import build_dispatcher, create_bot
 from poweron.adapters.telegram.handlers import display_name
 from poweron.adapters.telegram.middleware import alert
+from poweron.adapters.telegram.render import queue_name
 from poweron.core.domain.diff import data_hash
 from poweron.core.domain.models import (
     AlertKind,
@@ -797,6 +798,37 @@ async def test_untracked_queue_can_be_viewed_with_its_button(
     assert "Підчерга 2.2" in chat.edited_texts()[-1]
 
     await chat.press_button("Черга 4.1")
+    assert "Підчерга 4.1" in chat.edited_texts()[-1]
+    assert "Підчерга 2.2" not in chat.edited_texts()[-1]
+
+
+@pytest.mark.parametrize("provider", ["voe", "loe", "hoe", "dnem", "cek"])
+async def test_untracked_queue_outside_ternopil_can_be_viewed_with_its_button(
+    chat: Chat, repository: SqlRepository, provider: str
+) -> None:
+    await chat.say("/start")
+    now = datetime.now(UTC)
+    queues = [f"{provider}:2.2", f"{provider}:4.1"]
+    await chat.subscriptions.add(
+        1,
+        "Дім",
+        City(7, "Місто", None),
+        Street(8, "Садова"),
+        Building(9, "1", None),
+        queues,
+        queues[:1],
+        now,
+    )
+    slots = {f"{hour:02d}:{minute:02d}": "0" for hour in range(24) for minute in (0, 30)}
+    for queue in queues:
+        version = ScheduleVersion(queue, now.date(), now, data_hash(slots), slots, now)
+        await repository.save_version(version, [])
+
+    await chat.say("/schedule")
+    await chat.press_button(texts.TODAY)
+    assert "Підчерга 2.2" in chat.edited_texts()[-1]
+
+    await chat.press_button(f"Черга {queue_name(queues[1])}")
     assert "Підчерга 4.1" in chat.edited_texts()[-1]
     assert "Підчерга 2.2" not in chat.edited_texts()[-1]
 

@@ -57,7 +57,7 @@ class Pick(CallbackData, prefix="pk"):
 
 
 class DayChoice(CallbackData, prefix="day"):
-    """`subqueue` empty means the tracked queues."""
+    """`subqueue` is plain, as in `QueueTracking`; empty means the tracked queues."""
 
     subscription_id: int
     offset: int
@@ -214,12 +214,13 @@ def day_keyboard(
         )
     if shown_offset is not None:
         for queue in subscription.subqueues:
-            if queue not in subscription.tracked_subqueues and queue != shown_subqueue:
+            plain = plain_subqueue(queue)
+            if queue not in subscription.tracked_subqueues and plain != shown_subqueue:
                 builder.row(
                     InlineKeyboardButton(
                         text=texts.BUTTON_QUEUE.format(queue=queue_name(queue)),
                         callback_data=DayChoice(
-                            subscription_id=subscription.id, offset=shown_offset, subqueue=queue
+                            subscription_id=subscription.id, offset=shown_offset, subqueue=plain
                         ).pack(),
                     )
                 )
