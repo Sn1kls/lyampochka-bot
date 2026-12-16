@@ -494,3 +494,13 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 
 - Found in the production logs (4 presses on 15.12, `hoe:6.2`): «Сьогодні» / «Завтра» failed with `ValueError: Separator symbol ':'` for an address with an untracked queue. The button for that queue carried the scoped subqueue, and ":" separates aiogram callback fields. Every region but Ternopil was affected.
 - Fix: `DayChoice` carries the plain subqueue, as `QueueTracking` already did, and the handler finds the scoped one among the address's queues. Regression test for all five scoped providers.
+
+## 2026-12-16: Router on a powerbank (pilot)
+
+- The owner's agents lose the internet when the router loses power; the owner moves it to a powerbank by hand. The bot now reminds of that and agents can see whether it was done.
+- Done:
+  - `/router` per address: watch, «на павербанку», «на розетці». Seen only by the admin and `ROUTER_PILOT_IDS`. Two columns on `subscriptions` (migration `8a1d5c3e7f24`).
+  - Reminders 10 and 5 minutes before an outage, and 5 minutes before the power returns once on the powerbank.
+  - `poweron.router_status` (JSON over ssh, ~80 MB for half a second) and the Claude Code hook `scripts/router_hook.py`.
+- Decisions (owner): a hook rather than an MCP server, since an agent has to remember to ask an MCP tool; MCP or an HTTP API comes later, on the same `RouterPower`. The switch can be confirmed ahead of time and holds until switched back. A powerbank lasts 4 hours for now. Unconfirmed means agents finish the step and start nothing long.
+- Known limits: the bot knows only what was pressed; emergency outages are not in the schedule; only the owner's addresses reach the hook.
