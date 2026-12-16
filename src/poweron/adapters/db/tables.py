@@ -94,6 +94,8 @@ subscriptions = Table(
     Column("remind_before_off_min", Integer, nullable=False, default=30),
     Column("remind_before_on_min", Integer, nullable=False, default=0),
     Column("remind_exact", Boolean, nullable=False, default=False),
+    Column("watch_router", Boolean, nullable=False, default=False),
+    Column("on_powerbank_since", UtcDateTime),
     Column("created_at", UtcDateTime, nullable=False, default=utc_now),
     Column("cherg_checked_at", UtcDateTime),
 )

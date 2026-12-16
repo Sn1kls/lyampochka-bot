@@ -62,9 +62,7 @@ class Schedules:
 
         `exact` gives only the sure changes, each with `earliest == latest`.
         """
-        today = now.astimezone(KYIV).date()
-        views = [await self._view(cherg_gpv, day) for day in (today, today + timedelta(days=1))]
-        intervals = merge(interval for view in views if view for interval in view.intervals)
+        intervals = await self._intervals(cherg_gpv, now)
         if exact:
             intervals = sure(intervals)
         baseline = None
@@ -81,6 +79,23 @@ class Schedules:
             if is_outage is not None:
                 had_sure_outage = is_outage and (had_sure_outage or interval.state is SlotState.OFF)
         return events
+
+    async def outages(self, cherg_gpv: str, now: datetime) -> list[tuple[datetime, datetime]]:
+        """Start and end of every outage not over yet, today and tomorrow; a possible one counts."""
+        outages: list[tuple[datetime, datetime]] = []
+        for interval in await self._intervals(cherg_gpv, now):
+            if not _is_outage(interval.state):
+                continue
+            start = interval.start
+            if outages and outages[-1][1] == start:
+                start = outages.pop()[0]
+            outages.append((start, interval.end))
+        return [(start, end) for start, end in outages if end > now]
+
+    async def _intervals(self, cherg_gpv: str, now: datetime) -> list[Interval]:
+        today = now.astimezone(KYIV).date()
+        views = [await self._view(cherg_gpv, day) for day in (today, today + timedelta(days=1))]
+        return merge(interval for view in views if view for interval in view.intervals)
 
 
 def _event(intervals: list[Interval], index: int, now: datetime) -> NextEvent:

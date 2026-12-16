@@ -101,6 +101,8 @@ class MessageKind(StrEnum):
     SCHEDULE_UPDATED = "schedule_updated"
     REMINDER_OFF = "reminder_off"
     REMINDER_ON = "reminder_on"
+    ROUTER_TO_POWERBANK = "router_to_powerbank"
+    ROUTER_TO_MAINS = "router_to_mains"
     SUBQUEUES_CHANGED = "subqueues_changed"
     PLANNED_WORK = "planned_work"
     MENU_UPDATED = "menu_updated"
@@ -124,6 +126,8 @@ class Subscription:
     remind_before_on_min: int
     created_at: datetime
     remind_exact: bool = False  # outage reminders count down to the sure OFF, not the possible one
+    watch_router: bool = False  # the user switches the router to a powerbank by hand
+    on_powerbank_since: datetime | None = None  # only while `watch_router`
 
     @property
     def provider(self) -> str:

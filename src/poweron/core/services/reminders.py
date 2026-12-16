@@ -9,6 +9,8 @@ from poweron.core.services.schedules import Schedules
 
 logger = logging.getLogger(__name__)
 
+ROUTER_REMINDER_MINUTES = (5, 10)
+
 
 class Reminders:
     """Queues "power goes off / comes back in N minutes" messages.
@@ -20,6 +22,10 @@ class Reminders:
     outage window shrinks to its sure moment, and an outage that is only possible is not
     reminded. The return of power is always reminded from its possible moment: power often
     comes back as switching starts, so a countdown to the sure moment would come too late.
+
+    A watched router gets its own messages, `router_to_powerbank` before an outage and, once on
+    the powerbank, `router_to_mains` before the power returns. Their payload: {"subscription_id":
+    int, "label": str, "address_count": int, "minutes": int, "at": ISO datetime}.
     """
 
     def __init__(self, repository: Repository, schedules: Schedules) -> None:
@@ -53,6 +59,10 @@ class Reminders:
                         now,
                         address_counts[subscription.user_id],
                     )
+                    if subscription.watch_router:
+                        messages += _router_messages(
+                            subscription, possible, now, address_counts[subscription.user_id]
+                        )
             except Exception:
                 logger.exception("reminders failed for subscription %s", subscription.id)
         await self._repository.enqueue_messages(messages)
@@ -77,6 +87,40 @@ def _due_messages(
         )
         if setting > 0 and event.earliest - timedelta(minutes=setting) <= now < event.earliest:
             messages.append(_message(subscription, cherg_gpv, event, kind, now, address_count))
+    return messages
+
+
+def _router_messages(
+    subscription: Subscription, events: list[NextEvent], now: datetime, address_count: int
+) -> list[OutboxMessage]:
+    """Switch to the powerbank 10 and 5 minutes before an outage; back 5 before the power.
+
+    The dedupe key has no queue: one router, however many queues go off at that moment.
+    """
+    on_powerbank = subscription.on_powerbank_since is not None
+    kind = MessageKind.ROUTER_TO_MAINS if on_powerbank else MessageKind.ROUTER_TO_POWERBANK
+    steps = ROUTER_REMINDER_MINUTES[:1] if on_powerbank else ROUTER_REMINDER_MINUTES
+    messages = []
+    for event in events:
+        minutes = math.ceil((event.earliest - now).total_seconds() / 60)
+        step = next((step for step in steps if minutes <= step), None)
+        if event.power_on is not on_powerbank or minutes <= 0 or step is None:
+            continue
+        at = event.earliest.isoformat()
+        messages.append(
+            OutboxMessage(
+                user_id=subscription.user_id,
+                kind=kind,
+                payload={
+                    "subscription_id": subscription.id,
+                    "label": subscription.label,
+                    "address_count": address_count,
+                    "minutes": minutes,
+                    "at": at,
+                },
+                dedupe_key=f"router:{subscription.instance_key}:{at}:{kind.value}:{step}",
+            )
+        )
     return messages
 
 

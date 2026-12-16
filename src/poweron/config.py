@@ -23,3 +23,10 @@ class Settings(BaseSettings):
     backup_password: SecretStr | None = None
     sentry_dsn: SecretStr | None = None
     sentry_environment: str = "production"
+    router_pilot_ids: frozenset[int] = frozenset()
+
+    @property
+    def router_pilot(self) -> frozenset[int]:
+        """Chats that see the router feature; the owner always does."""
+        owner = () if self.admin_chat_id is None else (self.admin_chat_id,)
+        return self.router_pilot_ids.union(owner)

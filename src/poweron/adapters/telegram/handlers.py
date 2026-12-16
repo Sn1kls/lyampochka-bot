@@ -55,6 +55,7 @@ from .render import (
     render_list,
     render_next,
     render_no_schedule_for_address,
+    render_router,
     render_settings,
     render_status,
     subqueue_label,
@@ -97,6 +98,12 @@ def _now() -> datetime:
 
 async def _show_settings(target: Message | CallbackQuery, subscription: Subscription) -> None:
     await _respond(target, render_settings(subscription), keyboards.settings_keyboard(subscription))
+
+
+async def _show_router(target: Message | CallbackQuery, subscription: Subscription) -> None:
+    await _respond(
+        target, render_router(subscription, _now()), keyboards.router_keyboard(subscription)
+    )
 
 
 async def _respond(
@@ -241,6 +248,21 @@ async def settings(message: Message, user_id: int, subscriptions: Subscriptions)
         await _show_settings(message, subscription)
 
     await _choose_subscription(message, user_id, subscriptions, "settings", show_settings)
+
+
+@router.message(Command("router"))
+async def router_(
+    message: Message, user_id: int, subscriptions: Subscriptions, router_pilot: frozenset[int]
+) -> None:
+    if message.chat.id not in router_pilot:
+        return
+    await _choose_subscription(
+        message,
+        user_id,
+        subscriptions,
+        "router",
+        lambda subscription: _show_router(message, subscription),
+    )
 
 
 @router.message(Command("status"))
@@ -505,6 +527,8 @@ async def choose_subscription(
         )
     elif callback_data.action == "settings":
         await _show_settings(callback, subscription)
+    elif callback_data.action == "router":
+        await _show_router(callback, subscription)
     elif callback_data.action == "rename":
         await _reset(state)
         await state.update_data(renaming=subscription.id, old_label=subscription.label)
@@ -588,6 +612,28 @@ async def change_setting(
         await _respond(callback, texts.ADDRESS_GONE)
     else:
         await _show_settings(callback, subscription)
+
+
+@router.callback_query(keyboards.RouterChange.filter())
+async def change_router(
+    callback: CallbackQuery,
+    callback_data: keyboards.RouterChange,
+    user_id: int,
+    subscriptions: Subscriptions,
+) -> None:
+    address = (user_id, callback_data.subscription_id)
+    match callback_data.action:
+        case "watch" | "unwatch":
+            enabled = callback_data.action == "watch"
+            subscription = await subscriptions.watch_router(*address, enabled=enabled)
+        case "powerbank":
+            subscription = await subscriptions.set_powerbank(*address, _now())
+        case "mains":
+            subscription = await subscriptions.set_powerbank(*address, None)
+    if subscription is None:
+        await _respond(callback, texts.ADDRESS_GONE)
+    else:
+        await _show_router(callback, subscription)
 
 
 @router.callback_query(keyboards.QueueTracking.filter())

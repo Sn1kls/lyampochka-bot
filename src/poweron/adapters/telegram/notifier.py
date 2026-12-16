@@ -6,14 +6,20 @@ from typing import Any
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
-from aiogram.types import ReplyParameters
+from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyParameters
 
 from poweron.core.domain.models import MessageKind
 from poweron.core.ports import DeliveryTargetGone
 
 from . import texts
-from .keyboards import actions_keyboard, menu_keyboard
-from .render import render_planned_work, render_reminder, render_subqueues_changed, render_update
+from .keyboards import actions_keyboard, menu_keyboard, router_reminder_keyboard
+from .render import (
+    render_planned_work,
+    render_reminder,
+    render_router_reminder,
+    render_subqueues_changed,
+    render_update,
+)
 
 SEND_INTERVAL = 0.04
 CHAT_GONE_MARKERS = ("chat not found", "user not found")
@@ -27,6 +33,10 @@ def _render(kind: str, payload: Mapping[str, Any]) -> str:
             return render_reminder(payload, power_on=False)
         case MessageKind.REMINDER_ON:
             return render_reminder(payload, power_on=True)
+        case MessageKind.ROUTER_TO_POWERBANK | MessageKind.ROUTER_TO_MAINS:
+            return render_router_reminder(
+                payload, to_powerbank=kind == MessageKind.ROUTER_TO_POWERBANK
+            )
         case MessageKind.SUBQUEUES_CHANGED:
             return render_subqueues_changed(payload)
         case MessageKind.PLANNED_WORK:
@@ -39,6 +49,20 @@ def _render(kind: str, payload: Mapping[str, Any]) -> str:
             return texts.FEEDBACK_REPLY.format(text=escape(payload["text"]))
         case _:
             raise ValueError(f"unknown message kind {kind!r}")
+
+
+def _markup(kind: str, payload: Mapping[str, Any]) -> InlineKeyboardMarkup | ReplyKeyboardMarkup:
+    """A reply keyboard only changes when a message brings one, so every push refreshes it,
+    except those that need their own button."""
+    match kind:
+        case MessageKind.NO_ADDRESS:
+            return actions_keyboard("add")
+        case MessageKind.ROUTER_TO_POWERBANK | MessageKind.ROUTER_TO_MAINS:
+            return router_reminder_keyboard(
+                payload["subscription_id"], to_powerbank=kind == MessageKind.ROUTER_TO_POWERBANK
+            )
+        case _:
+            return menu_keyboard()
 
 
 def message_ref(chat_id: int, message_id: int) -> str:
@@ -54,15 +78,12 @@ class TelegramNotifier:
     async def send(self, address: str, kind: str, payload: Mapping[str, Any]) -> str:
         text = _render(kind, payload)
         reply_to = payload.get("reply_to")
-        # A reply keyboard only changes when a message brings one, so every push refreshes it;
-        # the nudge brings its add button instead, as the menu has none.
-        markup = actions_keyboard("add") if kind == MessageKind.NO_ADDRESS else menu_keyboard()
         await self._wait_for_slot()
         try:
             sent = await self._bot.send_message(
                 int(address),
                 text,
-                reply_markup=markup,
+                reply_markup=_markup(kind, payload),
                 # News about the menu alone is not worth a buzz.
                 disable_notification=True if kind == MessageKind.MENU_UPDATED else None,
                 # Still sent when the user has deleted the message it answers.

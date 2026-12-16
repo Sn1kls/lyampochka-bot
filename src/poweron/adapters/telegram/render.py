@@ -27,6 +27,7 @@ from poweron.core.domain.providers import (
     provider_of,
     region_of,
 )
+from poweron.core.services.router import POWERBANK_LIFE
 
 from . import texts
 
@@ -319,6 +320,30 @@ def render_reminder(payload: Mapping[str, Any], *, power_on: bool) -> str:
         at_latest=_at(latest, f"{latest:%H:%M}") if latest else "",
     )
     return text + _for(payload)
+
+
+def render_router(subscription: Subscription, now: datetime) -> str:
+    label = escape(subscription.label)
+    if not subscription.watch_router:
+        return texts.ROUTER_UNWATCHED.format(label=label)
+    if subscription.on_powerbank_since is None:
+        return texts.ROUTER_ON_MAINS.format(label=label)
+    since = subscription.on_powerbank_since.astimezone(KYIV)
+    started_today = since.date() == now.astimezone(KYIV).date()
+    return texts.ROUTER_ON_POWERBANK.format(
+        label=label,
+        since=f"{since:%H:%M}" if started_today else f"{since:%d.%m %H:%M}",
+        until=f"{(subscription.on_powerbank_since + POWERBANK_LIFE).astimezone(KYIV):%H:%M}",
+    )
+
+
+def render_router_reminder(payload: Mapping[str, Any], *, to_powerbank: bool) -> str:
+    at = datetime.fromisoformat(payload["at"]).astimezone(KYIV)
+    template = texts.ROUTER_TO_POWERBANK if to_powerbank else texts.ROUTER_TO_MAINS
+    text = template.format(minutes=payload["minutes"], at=_at(at, f"{at:%H:%M}"))
+    if payload["address_count"] > 1:
+        text += texts.FOR_ADDRESS.format(label=escape(payload["label"]))
+    return text
 
 
 def render_subqueues_changed(payload: Mapping[str, Any]) -> str:
