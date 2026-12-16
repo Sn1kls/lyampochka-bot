@@ -1,7 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from poweron.core.domain.models import Subscription
 from poweron.core.ports import Repository
 from poweron.core.services.schedules import Schedules
 
@@ -26,20 +25,17 @@ class RouterPower:
         self._schedules = schedules
 
     async def watched(self, user_id: int, now: datetime) -> list[RouterState]:
-        return [
-            await self._state(subscription, now)
-            for subscription in await self._repository.user_subscriptions(user_id)
-            if subscription.watch_router
-        ]
-
-    async def _state(self, subscription: Subscription, now: datetime) -> RouterState:
-        if subscription.on_powerbank_since is not None:
-            return RouterState(
-                subscription.label,
-                subscription.on_powerbank_since,
-                subscription.powerbank_until,
-                None,
-            )
-        outages = await self._schedules.outages(subscription.tracked_subqueues, now)
-        start, end = outages[0] if outages else (None, None)
-        return RouterState(subscription.label, None, start, end)
+        """Usually one state per watched address; an empty powerbank comes next to the outage
+        ahead, as the user may have just forgotten to say the router is back on the mains."""
+        states = []
+        for subscription in await self._repository.user_subscriptions(user_id):
+            if not subscription.watch_router:
+                continue
+            label, since = subscription.label, subscription.on_powerbank_since
+            if since is not None:
+                states.append(RouterState(label, since, subscription.powerbank_until, None))
+            if not subscription.on_powerbank(now):
+                outages = await self._schedules.outages(subscription.tracked_subqueues, now)
+                start, end = outages[0] if outages else (None, None)
+                states.append(RouterState(label, None, start, end))
+        return states

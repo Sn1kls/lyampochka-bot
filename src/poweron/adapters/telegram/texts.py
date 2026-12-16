@@ -272,6 +272,9 @@ ROUTER_TO_POWERBANK = (
 ROUTER_TO_MAINS = (
     "💡 Світло має повернутися {at}. Коли з'явиться, перемкни роутер назад на розетку."
 )
+ROUTER_POWERBANK_LOW = (
+    "🪫 Заряд павербанка, мабуть, закінчиться {at}. Якщо світло є, перемкни роутер на розетку."
+)
 BUTTON_ROUTER_WATCH = "Стежити за роутером"
 BUTTON_ROUTER_UNWATCH = "Не стежити"
 BUTTON_ROUTER_POWERBANK = "🔋 Роутер на павербанку"

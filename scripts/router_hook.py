@@ -64,38 +64,39 @@ def run_hook(event: dict[str, str]) -> None:
         "hookEventName": event["hook_event_name"],
         "additionalContext": text or all_clear(routers),
     }
-    print(json.dumps({"hookSpecificOutput": output}, ensure_ascii=False))
+    print(json.dumps({"hookSpecificOutput": output}))
 
 
 def warning(routers: list[dict[str, str | None]], now: float) -> tuple[str, str]:
-    """The nearest loss of power and a key that changes when it is worth telling again."""
-    ahead = []
+    """What is about to lose power, and a key that changes when it is worth telling again."""
+    keys, facts = [], []
     for router in routers:
         start, end = router["offline_from"], router["offline_until"]
         if start is None or (end is not None and timestamp(end) <= now):
             continue
         minutes = (timestamp(start) - now) / 60
-        if minutes <= WARN_MINUTES:
-            ahead.append((minutes, start, router))
-    if not ahead:
-        return "", ""
-    minutes, start, router = min(ahead, key=lambda item: item[0])
-    stage = "now" if minutes <= 0 else "soon" if minutes <= WARN_AGAIN_MINUTES else "ahead"
+        if minutes > WARN_MINUTES:
+            continue
+        stage = "now" if minutes <= 0 else "soon" if minutes <= WARN_AGAIN_MINUTES else "ahead"
+        keys.append(f"{json.dumps(router['label'])} {start} {stage}")
+        facts.append(fact(router, start, minutes))
+    return "\n".join(keys), " ".join([*facts, ADVICE]) if facts else ""
+
+
+def fact(router: dict[str, str | None], start: str, minutes: float) -> str:
     label = json.dumps(router["label"], ensure_ascii=False)
     when = f"at {clock(start)}" + (f" (in {minutes:.0f} min)" if minutes > 0 else "")
     since, end = router["on_powerbank_since"], router["offline_until"]
     if since is not None:
-        fact = (
+        return (
             f"The router at {label} has run from a powerbank since {clock(since)}, "
             f"which is expected to be empty {when}."
         )
-    else:
-        fact = (
-            f"The power at {label} is scheduled to go off {when}"
-            + (f", until {clock(end)}" if end is not None else "")
-            + ". The user has not confirmed that the router is on a powerbank."
-        )
-    return f"{start} {stage}", f"{fact} {ADVICE}"
+    until = f", until {clock(end)}" if end is not None else ""
+    return (
+        f"The power at {label} is scheduled to go off {when}{until}. "
+        "The user has not confirmed that the router is on a powerbank."
+    )
 
 
 def all_clear(routers: list[dict[str, str | None]]) -> str:
@@ -146,7 +147,7 @@ def refresh() -> list[dict[str, str | None]]:
     CACHE.mkdir(parents=True, exist_ok=True)
     LAST_ASKED.touch()
     partial = CACHE / f"routers.{os.getpid()}"
-    partial.write_text(json.dumps(routers, ensure_ascii=False))
+    partial.write_text(json.dumps(routers))
     partial.replace(ROUTERS)  # hooks read it all the time
     for old in CACHE.glob("told-*"):
         if age(old) > 24 * 3600:

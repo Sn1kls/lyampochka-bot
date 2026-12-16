@@ -86,15 +86,18 @@ class Schedules:
     ) -> list[tuple[datetime, datetime | None]]:
         """When any of the subqueues is off, today and tomorrow; a possible outage counts.
 
-        Only outages not over yet. The end is None where the published schedule ends with it.
+        Only outages not over yet. An outage lasts until the schedule says there is power, so
+        an unknown time after it belongs to it; the end is None if the schedule never says.
         """
         windows: list[tuple[datetime, datetime | None]] = []
         for subqueue in subqueues:
             intervals = await self._intervals(subqueue, now)
-            for interval in intervals:
+            for index, interval in enumerate(intervals):
                 if _is_outage(interval.state):
-                    last = interval is intervals[-1]
-                    windows.append((interval.start, None if last else interval.end))
+                    powered = (
+                        later.start for later in intervals[index:] if later.state is SlotState.ON
+                    )
+                    windows.append((interval.start, next(powered, None)))
         merged: list[tuple[datetime, datetime | None]] = []
         for start, end in sorted(windows, key=lambda window: window[0]):
             if merged:

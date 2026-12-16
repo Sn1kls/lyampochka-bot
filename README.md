@@ -138,7 +138,7 @@ The import replaces the catalogue in one transaction. It refuses an export that'
 <details>
 <summary>Router and agents (pilot)</summary>
 
-For those who move their router to a powerbank by hand before an outage. `/router` (seen by `ADMIN_CHAT_ID` and the chats in `ROUTER_PILOT_IDS`) turns it on per address: the bot then reminds 10 and 5 minutes before an outage, with a button to confirm the switch, and once before the power returns. The button also works ahead of time; a powerbank is taken to last 4 hours.
+For those who move their router to a powerbank by hand before an outage. `/router` (seen by `ADMIN_CHAT_ID` and the chats in `ROUTER_PILOT_IDS`) turns it on per address: the bot then reminds 10 and 5 minutes before an outage, with a button to confirm the switch, once before the power returns, and once before the powerbank should be empty. The button also works ahead of time; a powerbank is taken to last 4 hours.
 
 `scripts/router_hook.py` passes this on to Claude Code agents on the Mac: 15 and 5 minutes before the router is expected to lose power and once it has, each agent is told to finish the step and not to start anything long. It asks the server over SSH in the background, every 3 minutes at most and only while agents work, for the addresses of `ADMIN_CHAT_ID`. Check the setup with:
 

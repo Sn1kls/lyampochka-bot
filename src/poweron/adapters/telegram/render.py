@@ -8,6 +8,7 @@ from poweron.core.domain.models import (
     CurrentOutage,
     DayView,
     Interval,
+    MessageKind,
     NextEvent,
     OutageKind,
     SlotState,
@@ -49,6 +50,11 @@ REGIONS = {
     HOE: texts.REGION_KHMELNYTSKYI,
 }
 OPERATORS = {DNEM: texts.OPERATOR_DNEM, CEK: texts.OPERATOR_CEK}
+ROUTER_REMINDERS: dict[str, str] = {
+    MessageKind.ROUTER_TO_POWERBANK: texts.ROUTER_TO_POWERBANK,
+    MessageKind.ROUTER_TO_MAINS: texts.ROUTER_TO_MAINS,
+    MessageKind.ROUTER_POWERBANK_LOW: texts.ROUTER_POWERBANK_LOW,
+}
 
 
 def _site(provider: str) -> tuple[str, str]:
@@ -341,10 +347,9 @@ def render_router(subscription: Subscription, now: datetime) -> str:
     )
 
 
-def render_router_reminder(payload: Mapping[str, Any], *, to_powerbank: bool) -> str:
+def render_router_reminder(kind: str, payload: Mapping[str, Any]) -> str:
     at = datetime.fromisoformat(payload["at"]).astimezone(KYIV)
-    template = texts.ROUTER_TO_POWERBANK if to_powerbank else texts.ROUTER_TO_MAINS
-    text = template.format(minutes=payload["minutes"], at=_at(at, f"{at:%H:%M}"))
+    text = ROUTER_REMINDERS[kind].format(minutes=payload["minutes"], at=_at(at, f"{at:%H:%M}"))
     if payload["address_count"] > 1:
         text += texts.FOR_ADDRESS.format(label=escape(payload["label"]))
     return text

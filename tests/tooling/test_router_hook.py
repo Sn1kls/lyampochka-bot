@@ -131,14 +131,22 @@ def test_an_outage_that_is_over_is_not_told(mac: Mac) -> None:
     assert mac.tool_call() is None
 
 
-def test_the_nearest_of_several_routers_is_told(mac: Mac) -> None:
-    far = {**router(offline_in=14), "label": "Ківерці"}
-    mac.answer.write_text(json.dumps([far, router(offline_in=3)]))
-    mac.run("--refresh")
+def test_one_dead_router_does_not_hide_another_outage(mac: Mac) -> None:
+    def knows(minutes: float) -> None:
+        soon = {**router(offline_in=minutes), "label": "Ківерці"}
+        mac.answer.write_text(json.dumps([dead, soon]))
+        mac.run("--refresh")
 
+    dead = router(offline_in=-600, lasts=None, powerbank_for=840)
+    knows(60)
     told = mac.tool_call()
-
     assert told is not None and "Дім" in told and "Ківерці" not in told
+
+    for minutes in (12, 4):
+        knows(minutes)
+        told = mac.tool_call()
+        assert told is not None and "Ківерці" in told
+        assert mac.tool_call() is None
 
 
 def test_the_first_call_asks_the_server_in_the_background(mac: Mac) -> None:

@@ -14,6 +14,7 @@ from poweron.core.ports import DeliveryTargetGone
 from . import texts
 from .keyboards import actions_keyboard, menu_keyboard, router_reminder_keyboard
 from .render import (
+    ROUTER_REMINDERS,
     render_planned_work,
     render_reminder,
     render_router_reminder,
@@ -33,10 +34,8 @@ def _render(kind: str, payload: Mapping[str, Any]) -> str:
             return render_reminder(payload, power_on=False)
         case MessageKind.REMINDER_ON:
             return render_reminder(payload, power_on=True)
-        case MessageKind.ROUTER_TO_POWERBANK | MessageKind.ROUTER_TO_MAINS:
-            return render_router_reminder(
-                payload, to_powerbank=kind == MessageKind.ROUTER_TO_POWERBANK
-            )
+        case _ if kind in ROUTER_REMINDERS:
+            return render_router_reminder(kind, payload)
         case MessageKind.SUBQUEUES_CHANGED:
             return render_subqueues_changed(payload)
         case MessageKind.PLANNED_WORK:
@@ -57,7 +56,7 @@ def _markup(kind: str, payload: Mapping[str, Any]) -> InlineKeyboardMarkup | Rep
     match kind:
         case MessageKind.NO_ADDRESS:
             return actions_keyboard("add")
-        case MessageKind.ROUTER_TO_POWERBANK | MessageKind.ROUTER_TO_MAINS:
+        case _ if kind in ROUTER_REMINDERS:
             return router_reminder_keyboard(
                 payload["subscription_id"], to_powerbank=kind == MessageKind.ROUTER_TO_POWERBANK
             )

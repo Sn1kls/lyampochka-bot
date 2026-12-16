@@ -107,6 +107,7 @@ class MessageKind(StrEnum):
     REMINDER_ON = "reminder_on"
     ROUTER_TO_POWERBANK = "router_to_powerbank"
     ROUTER_TO_MAINS = "router_to_mains"
+    ROUTER_POWERBANK_LOW = "router_powerbank_low"
     SUBQUEUES_CHANGED = "subqueues_changed"
     PLANNED_WORK = "planned_work"
     MENU_UPDATED = "menu_updated"

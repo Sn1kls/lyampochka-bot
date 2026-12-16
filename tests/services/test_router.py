@@ -12,7 +12,11 @@ from tests.services.conftest import NOW, TODAY, TOMORROW, day_schedule, subscrib
 from tests.services.test_reminders import OUTAGE_AT_20, SADOVA, TERNOPIL, save
 from tests.services.test_schedules import kyiv
 
-ROUTER_KINDS = {MessageKind.ROUTER_TO_POWERBANK, MessageKind.ROUTER_TO_MAINS}
+ROUTER_KINDS = {
+    MessageKind.ROUTER_TO_POWERBANK,
+    MessageKind.ROUTER_TO_MAINS,
+    MessageKind.ROUTER_POWERBANK_LOW,
+}
 
 
 @pytest.fixture
@@ -193,6 +197,57 @@ async def test_a_possible_outage_also_ends_with_a_reminder(
 
     [message] = await router_messages(repository)
     assert message.kind is MessageKind.ROUTER_TO_MAINS
+
+
+async def test_a_powerbank_about_to_run_out_is_told_once(
+    repository: SqlRepository,
+    reminders: Reminders,
+    subscriptions: Subscriptions,
+    subscription: Subscription,
+) -> None:
+    """Whatever the schedule says: a cancelled outage or a forgotten button ends here too."""
+    await save(repository, day_schedule())
+    await switch(subscriptions, subscription, kyiv(TODAY, 9))
+
+    await reminders.tick(kyiv(TODAY, 12, 49))
+    assert await router_messages(repository) == []
+
+    for minute in range(50, 60):
+        await reminders.tick(kyiv(TODAY, 12, minute))
+    await reminders.tick(kyiv(TODAY, 13))
+
+    [message] = await router_messages(repository)
+    assert message.kind is MessageKind.ROUTER_POWERBANK_LOW
+    assert message.payload["at"] == kyiv(TODAY, 13).isoformat()
+
+
+async def test_an_empty_powerbank_does_not_hide_the_next_outage(
+    repository: SqlRepository,
+    router_power: RouterPower,
+    subscriptions: Subscriptions,
+    subscription: Subscription,
+) -> None:
+    await save(repository, day_schedule(outages=OUTAGE_AT_20))
+    await switch(subscriptions, subscription, kyiv(TODAY, 9))
+
+    states = await router_power.watched(subscription.user_id, kyiv(TODAY, 14))
+
+    assert [(state.on_powerbank_since, state.offline_from) for state in states] == [
+        (kyiv(TODAY, 9), kyiv(TODAY, 13)),
+        (None, kyiv(TODAY, 20)),
+    ]
+
+
+async def test_power_is_not_promised_for_a_time_the_schedule_does_not_know(
+    repository: SqlRepository, router_power: RouterPower, subscription: Subscription
+) -> None:
+    await save(
+        repository, day_schedule(outages={"18:00": "1", "18:30": "?", "19:00": "?", "21:00": "1"})
+    )
+
+    [state] = await router_power.watched(subscription.user_id, kyiv(TODAY, 17))
+
+    assert (state.offline_from, state.offline_until) == (kyiv(TODAY, 18), kyiv(TODAY, 19, 30))
 
 
 @pytest.fixture

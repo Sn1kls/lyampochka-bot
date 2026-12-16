@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 TO_POWERBANK_MINUTES = (5, 10)
 TO_MAINS_MINUTES = (5,)
+POWERBANK_LOW_MINUTES = (10,)
 
 
 class Reminders:
@@ -25,7 +26,9 @@ class Reminders:
     comes back as switching starts, so a countdown to the sure moment would come too late.
 
     A watched router gets its own messages, `router_to_powerbank` before an outage and, once
-    switched, `router_to_mains` before every queue has power again. Their payload: {"subscription_id":
+    switched, `router_to_mains` before every queue surely has power again (moved back at a
+    possible moment, the router could go off once more) and `router_powerbank_low` before the
+    powerbank should be empty. Their payload: {"subscription_id":
     int, "label": str, "address_count": int, "minutes": int, "at": ISO datetime}.
     """
 
@@ -108,6 +111,14 @@ def _router_messages(
             changes.append((MessageKind.ROUTER_TO_POWERBANK, start, TO_POWERBANK_MINUTES))
         if subscription.on_powerbank_since is not None and end is not None:
             changes.append((MessageKind.ROUTER_TO_MAINS, end, TO_MAINS_MINUTES))
+    if subscription.powerbank_until is not None:
+        changes.append(
+            (
+                MessageKind.ROUTER_POWERBANK_LOW,
+                subscription.powerbank_until,
+                POWERBANK_LOW_MINUTES,
+            )
+        )
     messages = []
     for kind, moment, steps in changes:
         minutes = math.ceil((moment - now).total_seconds() / 60)

@@ -9,6 +9,7 @@ from poweron.adapters.db.repository import SqlRepository
 from poweron.adapters.telegram import handlers, texts
 from poweron.adapters.telegram.bot import publish_profile
 from poweron.adapters.telegram.render import render_router_reminder
+from poweron.core.domain.models import MessageKind
 from tests.services.conftest import TODAY
 from tests.services.test_schedules import kyiv
 from tests.telegram.test_handlers import Chat, add_address, button_texts
@@ -126,6 +127,12 @@ async def test_router_button_of_a_removed_address_says_so(chat: Chat) -> None:
             "💡 Світло має повернутися о 20:00. Коли з'явиться, перемкни роутер назад на розетку.",
             "🔌 Роутер на розетці",
         ),
+        (
+            "router_powerbank_low",
+            "🪫 Заряд павербанка, мабуть, закінчиться о 20:00. "
+            "Якщо світло є, перемкни роутер на розетку.",
+            "🔌 Роутер на розетці",
+        ),
     ],
 )
 async def test_router_reminder_brings_the_button_that_answers_it(
@@ -142,7 +149,7 @@ async def test_router_reminder_brings_the_button_that_answers_it(
 
 
 def test_router_reminder_names_the_address_if_there_are_several() -> None:
-    text = render_router_reminder({**PAYLOAD, "address_count": 2}, to_powerbank=True)
+    text = render_router_reminder(MessageKind.ROUTER_TO_POWERBANK, {**PAYLOAD, "address_count": 2})
 
     assert text.endswith(" · <b>Дім &lt;&amp;&gt;</b>")
 
