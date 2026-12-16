@@ -489,3 +489,8 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - A user waited up to 19 s for an answer in `/add`. The cached city list lives 24 h, and the first Volyn search after that listed the settlements from all 258 k buildings: ~6800 page reads, slow when the server's disk cache is cold (under 1 s when warm). The cold disk is inferred from the page count, not measured in production.
 - Fix: the import stores the settlement list (`voe:settlements`) in its own transaction, and `VoeCatalog.cities` reads it: ~20 page reads on a synthetic catalogue of the same size. No migration. Until the first import after the deploy the old query still runs.
 - Found on the way: the outages job on the Mac gets a Cloudflare 403 while a foreign VPN is on (`docs/volyn-notes.md`, "Server access").
+
+## 2026-12-16: Day view outside Ternopil
+
+- Found in the production logs (4 presses on 15.12, `hoe:6.2`): «Сьогодні» / «Завтра» failed with `ValueError: Separator symbol ':'` for an address with an untracked queue. The button for that queue carried the scoped subqueue, and ":" separates aiogram callback fields. Every region but Ternopil was affected.
+- Fix: `DayChoice` carries the plain subqueue, as `QueueTracking` already did, and the handler finds the scoped one among the address's queues. Regression test for all five scoped providers.
