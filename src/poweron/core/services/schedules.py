@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
 from poweron.core.domain.models import KYIV, DayView, Interval, NextEvent, SlotState, Subscription
@@ -62,9 +63,7 @@ class Schedules:
 
         `exact` gives only the sure changes, each with `earliest == latest`.
         """
-        today = now.astimezone(KYIV).date()
-        views = [await self._view(cherg_gpv, day) for day in (today, today + timedelta(days=1))]
-        intervals = merge(interval for view in views if view for interval in view.intervals)
+        intervals = await self._intervals(cherg_gpv, now)
         if exact:
             intervals = sure(intervals)
         baseline = None
@@ -81,6 +80,43 @@ class Schedules:
             if is_outage is not None:
                 had_sure_outage = is_outage and (had_sure_outage or interval.state is SlotState.OFF)
         return events
+
+    async def outages(
+        self, subqueues: Sequence[str], now: datetime
+    ) -> list[tuple[datetime, datetime | None]]:
+        """When any of the subqueues is off, today and tomorrow; a possible outage counts.
+
+        Only outages not over yet. An outage lasts until the schedule says there is power, so
+        an unknown time after it belongs to it; the end is None if the schedule never says.
+        """
+        windows: list[tuple[datetime, datetime | None]] = []
+        for subqueue in subqueues:
+            off_since = None
+            for interval in await self._intervals(subqueue, now):
+                if _is_outage(interval.state):
+                    off_since = off_since or interval.start
+                elif interval.state is SlotState.ON and off_since is not None:
+                    windows.append((off_since, interval.start))
+                    off_since = None
+            if off_since is not None:
+                windows.append((off_since, None))
+        merged: list[tuple[datetime, datetime | None]] = []
+        for start, end in sorted(windows, key=lambda window: window[0]):
+            if merged:
+                previous_start, previous_end = merged[-1]
+                if previous_end is None:
+                    break
+                if start <= previous_end:
+                    end = None if end is None else max(end, previous_end)
+                    merged[-1] = (previous_start, end)
+                    continue
+            merged.append((start, end))
+        return [(start, end) for start, end in merged if end is None or end > now]
+
+    async def _intervals(self, cherg_gpv: str, now: datetime) -> list[Interval]:
+        today = now.astimezone(KYIV).date()
+        views = [await self._view(cherg_gpv, day) for day in (today, today + timedelta(days=1))]
+        return merge(interval for view in views if view for interval in view.intervals)
 
 
 def _event(intervals: list[Interval], index: int, now: datetime) -> NextEvent:

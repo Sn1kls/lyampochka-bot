@@ -9,6 +9,10 @@ from poweron.core.services.schedules import Schedules
 
 logger = logging.getLogger(__name__)
 
+TO_POWERBANK_MINUTES = (5, 10)
+TO_MAINS_MINUTES = (5,)
+POWERBANK_LOW_MINUTES = (10,)
+
 
 class Reminders:
     """Queues "power goes off / comes back in N minutes" messages.
@@ -20,6 +24,12 @@ class Reminders:
     outage window shrinks to its sure moment, and an outage that is only possible is not
     reminded. The return of power is always reminded from its possible moment: power often
     comes back as switching starts, so a countdown to the sure moment would come too late.
+
+    A watched router gets its own messages, `router_to_powerbank` before an outage and, once
+    switched, `router_to_mains` before every queue surely has power again (moved back at a
+    possible moment, the router could go off once more) and `router_powerbank_low` before the
+    powerbank should be empty. Their payload: {"subscription_id":
+    int, "label": str, "address_count": int, "minutes": int, "at": ISO datetime}.
     """
 
     def __init__(self, repository: Repository, schedules: Schedules) -> None:
@@ -53,6 +63,13 @@ class Reminders:
                         now,
                         address_counts[subscription.user_id],
                     )
+                if subscription.watch_router:
+                    messages += _router_messages(
+                        subscription,
+                        await self._schedules.outages(subscription.tracked_subqueues, now),
+                        now,
+                        address_counts[subscription.user_id],
+                    )
             except Exception:
                 logger.exception("reminders failed for subscription %s", subscription.id)
         await self._repository.enqueue_messages(messages)
@@ -77,6 +94,52 @@ def _due_messages(
         )
         if setting > 0 and event.earliest - timedelta(minutes=setting) <= now < event.earliest:
             messages.append(_message(subscription, cherg_gpv, event, kind, now, address_count))
+    return messages
+
+
+def _router_messages(
+    subscription: Subscription,
+    outages: list[tuple[datetime, datetime | None]],
+    now: datetime,
+    address_count: int,
+) -> list[OutboxMessage]:
+    """An empty powerbank gets both: the next outage needs it again, and the router may still
+    be on it when this one ends."""
+    changes: list[tuple[MessageKind, datetime, tuple[int, ...]]] = []
+    for start, end in outages:
+        if not subscription.on_powerbank(now):
+            changes.append((MessageKind.ROUTER_TO_POWERBANK, start, TO_POWERBANK_MINUTES))
+        if subscription.on_powerbank_since is not None and end is not None:
+            changes.append((MessageKind.ROUTER_TO_MAINS, end, TO_MAINS_MINUTES))
+    if subscription.powerbank_until is not None:
+        changes.append(
+            (
+                MessageKind.ROUTER_POWERBANK_LOW,
+                subscription.powerbank_until,
+                POWERBANK_LOW_MINUTES,
+            )
+        )
+    messages = []
+    for kind, moment, steps in changes:
+        minutes = math.ceil((moment - now).total_seconds() / 60)
+        step = next((step for step in steps if minutes <= step), None)
+        if minutes <= 0 or step is None:
+            continue
+        at = moment.isoformat()
+        messages.append(
+            OutboxMessage(
+                user_id=subscription.user_id,
+                kind=kind,
+                payload={
+                    "subscription_id": subscription.id,
+                    "label": subscription.label,
+                    "address_count": address_count,
+                    "minutes": minutes,
+                    "at": at,
+                },
+                dedupe_key=f"router:{subscription.instance_key}:{at}:{kind.value}:{step}",
+            )
+        )
     return messages
 
 

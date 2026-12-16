@@ -1,6 +1,7 @@
 import logging
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 
 from poweron.core.domain.models import AlertKind, Building, City, Street, Subscription
 from poweron.core.ports import Repository
@@ -111,6 +112,34 @@ class Subscriptions:
             subscription_id,
             {name: value for name, value in changes.items() if value is not None},
         )
+        return await self._repository.subscription(user_id, subscription_id)
+
+    async def watch_router(
+        self, user_id: int, subscription_id: int, *, enabled: bool
+    ) -> Subscription | None:
+        """Start or stop the router reminders; stopping forgets the powerbank. None if not theirs."""
+        changes: dict[str, Any] = {"watch_router": enabled}
+        if not enabled:
+            changes["on_powerbank_since"] = None
+        await self._repository.update_settings(user_id, subscription_id, changes)
+        return await self._repository.subscription(user_id, subscription_id)
+
+    async def set_powerbank(
+        self, user_id: int, subscription_id: int, since: datetime | None
+    ) -> Subscription | None:
+        """The router runs from a powerbank since then, or from the mains again (`since` None).
+
+        A repeated press keeps the first time, as the powerbank drains from then, unless it
+        should be empty by now: then it must have been charged since. Nothing changes
+        on an address whose router is not watched (an old button). None if not theirs.
+        """
+        subscription = await self._repository.subscription(user_id, subscription_id)
+        if subscription is None or not subscription.watch_router:
+            return subscription
+        if since is None or not subscription.on_powerbank(since):
+            await self._repository.update_settings(
+                user_id, subscription_id, {"on_powerbank_since": since}
+            )
         return await self._repository.subscription(user_id, subscription_id)
 
     async def rename(self, user_id: int, subscription_id: int, label: str) -> Subscription | None:

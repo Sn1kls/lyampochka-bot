@@ -127,6 +127,7 @@ async def run(role: str, settings: Settings) -> None:
                         {TOE: toe_client, VOE: VoeOutages(engine)},
                         suspensions={DNEM: yasno_client, CEK: yasno_client},
                     ),
+                    router_pilot=settings.router_pilot,
                 )
                 polling_task = group.create_task(
                     dispatcher.start_polling(bot, handle_signals=False)

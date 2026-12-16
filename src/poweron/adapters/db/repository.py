@@ -602,6 +602,8 @@ def _subscription(row: Row[Any], queue_rows: list[Row[Any]]) -> Subscription:
         remind_before_on_min=row.remind_before_on_min,
         created_at=row.created_at,
         remind_exact=row.remind_exact,
+        watch_router=row.watch_router,
+        on_powerbank_since=row.on_powerbank_since,
     )
 
 

@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Literal
 
 from aiogram.enums import ButtonStyle
@@ -42,6 +43,13 @@ MENU_LABELS = (
 ActionName = Literal["add", "remove"]
 ACTION_LABELS: dict[ActionName, str] = {"add": texts.MENU_ADD, "remove": texts.MENU_REMOVE}
 ACTION_STYLES: dict[ActionName, ButtonStyle | None] = {"add": None, "remove": ButtonStyle.DANGER}
+RouterAction = Literal["watch", "unwatch", "powerbank", "mains"]
+ROUTER_LABELS: dict[RouterAction, str] = {
+    "watch": texts.BUTTON_ROUTER_WATCH,
+    "unwatch": texts.BUTTON_ROUTER_UNWATCH,
+    "powerbank": texts.BUTTON_ROUTER_POWERBANK,
+    "mains": texts.BUTTON_ROUTER_MAINS,
+}
 
 
 class Page(CallbackData, prefix="pg"):
@@ -86,6 +94,11 @@ class SettingChange(CallbackData, prefix="set"):
     subscription_id: int
     field: str
     value: int
+
+
+class RouterChange(CallbackData, prefix="rt"):
+    subscription_id: int
+    action: RouterAction
 
 
 class QueueTracking(CallbackData, prefix="trk"):
@@ -322,6 +335,32 @@ def settings_keyboard(subscription: Subscription) -> InlineKeyboardMarkup:
         text=texts.BUTTON_RENAME,
         callback_data=SubscriptionChoice(action="rename", subscription_id=subscription.id),
     )
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def router_keyboard(subscription: Subscription, now: datetime) -> InlineKeyboardMarkup:
+    if not subscription.watch_router:
+        return _router_buttons(subscription.id, "watch")
+    actions: list[RouterAction] = []
+    if not subscription.on_powerbank(now):
+        actions.append("powerbank")
+    if subscription.on_powerbank_since is not None:
+        actions.append("mains")
+    return _router_buttons(subscription.id, *actions, "unwatch")
+
+
+def router_reminder_keyboard(subscription_id: int, *, to_powerbank: bool) -> InlineKeyboardMarkup:
+    return _router_buttons(subscription_id, "powerbank" if to_powerbank else "mains")
+
+
+def _router_buttons(subscription_id: int, *actions: RouterAction) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for action in actions:
+        builder.button(
+            text=ROUTER_LABELS[action],
+            callback_data=RouterChange(subscription_id=subscription_id, action=action),
+        )
     builder.adjust(1)
     return builder.as_markup()
 
