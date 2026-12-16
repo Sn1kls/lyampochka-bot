@@ -501,6 +501,16 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - Done:
   - `/router` per address: watch, «на павербанку», «на розетці». Seen only by the admin and `ROUTER_PILOT_IDS`. Two columns on `subscriptions` (migration `8a1d5c3e7f24`).
   - Reminders 10 and 5 minutes before an outage, 5 minutes before the power surely returns once on the powerbank, and 10 minutes before the powerbank should be empty.
-  - `poweron.router_status` (JSON over ssh, ~80 MB for half a second) and the Claude Code hook `scripts/router_hook.py`.
+  - `poweron.router_status` (JSON over ssh; ~80 MB, and 5–15 s on the production VM, nearly all of it imports, so the hook asks in the background) and the Claude Code hook `scripts/router_hook.py`.
 - Decisions (owner): a hook rather than an MCP server, since an agent has to remember to ask an MCP tool; MCP or an HTTP API comes later, on the same `RouterPower`. The switch can be confirmed ahead of time and holds until switched back. A powerbank lasts 4 hours for now; after that it counts as empty and the bot reminds of the next outage again. Unconfirmed means agents finish the step and start nothing long.
 - Known limits: an outage cancelled after the switch brings only the usual schedule update, and then the powerbank's own reminder; a button forgotten after one outage silences the reminders of another that starts within the same 4 hours, and keeps agents careful until it is pressed; after midnight with no schedule for the day yet, an outage still going on is not known; the bot knows only what was pressed; emergency outages are not in the schedule; only the owner's addresses reach the hook.
+
+## 2026-12-16: Volyn outages missing while the VPN was on
+
+- A user in Kivertsi reported no power after the scheduled outage had ended. The site listed an emergency on the building, but the bot's last snapshot was from 08:23: the Mac's VPN came on at 08:30 and every export after that got a Cloudflare 403.
+- Fix: no code; the owner excluded `energy.volyn.ua` from the VPN (`docs/volyn-notes.md`, "Server access"). Checked with the VPN on: the site sees Ukraine, other traffic leaves through Canada, and the export passes.
+
+## 2026-12-16: Alert on a stale Volyn outages snapshot
+
+- The gap above was noticed only through a user's message: the bot hides a snapshot older than an hour without a word.
+- Done: `VoeOutagesAge` checks the snapshot every 5 minutes and tells the admin once per gap, quiet 22:00–08:00. The job's log has 20 gaps over an hour in 20 days, so about one alert a day on average.

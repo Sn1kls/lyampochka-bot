@@ -177,6 +177,7 @@ Looked at from the owner's Mac on 2026-11-26 ~11:40 (fixtures `voe_outages_lutsk
 - 2026-11-26: the challenge also covers `robots.txt` and `favicon.ico` for the server (`cf-mitigated: challenge`), so the rule is per IP, not per page. `robots.txt` (from the Mac) is `Allow: /`.
   - Through a VPN exit in Germany: 403 too. A Ukrainian VPN exit could not be tested (the tunnel did not carry the traffic). Whether a Ukrainian data-centre IP passes is still unknown; only a test from such a server answers it.
   - 2026-12-15: the Mac got the same challenge through a VPN exit in Canada (`cf-ray …-YVR`), so the outages job failed and the bot showed no current Volyn outages. The job needs the Mac's own Ukrainian connection.
+  - 2026-12-16: fixed in the VPN app, not in code: ClearVPN → Settings → Split tunneling, `energy.volyn.ua` set to «Bypass VPN» (works only with its Hysteria2 protocol, so WireGuard breaks the job again). Binding the export's socket to Wi-Fi (`IP_BOUND_IF`) did not help: with WireGuard the connection still left through the tunnel.
 - 2026-11-26: a real headless Chromium (Playwright 1.49, honest `HeadlessChrome` UA, no stealth) on the server stayed on «Just a moment...» for 30 s; the page holds a Turnstile challenge, and no `cf_clearance` was issued (only `__cf_bm`). Getting further would need stealth or a captcha solver, which we do not do.
 - 2026-11-26: the other Volyn hosts answer the server (200, no challenge): `ok.prosvitlo.com` (the household consumer cabinet, login only), `kabinet.prosvitlo.com` (ASTOR8: service centre, connections, contractors; its only outage screen, «Заявки на вимкнення», is for contractors), and the inneti API. None has public outage data.
   - Also: the server has 954 MB of RAM, too little to run Chromium next to the bot regularly anyway.
@@ -225,4 +226,5 @@ Looked at from the owner's Mac on 2026-11-26 ~11:40 (fixtures `voe_outages_lutsk
   - runs as `python -m poweron.import_voe` in a short-lived container (`docker compose run --rm`), without aiogram: peak ~310 MB, was ~700 MB;
   - reports «N buildings (was M), K changed, S rows skipped» to stdout and, if anything changed, to the admin chat.
 - `VoeCatalogAge`: a daily admin alert when there was no import yet or the last one is older than 10 days.
+- `VoeOutagesAge`: one admin alert per gap when the outages snapshot is over an hour old (the bot hides it from then on). Quiet 22:00–08:00 Kyiv; a gap still open at 08:00 is reported then. A worker restart during a gap repeats the alert.
 - The database grows by ~29 MB with the catalogue. The nightly backup goes to Telegram, whose bot upload limit is 50 MB; it is compressed since 2026-12-13 (a database this size gives a file of ~7 MB).

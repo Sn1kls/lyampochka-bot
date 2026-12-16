@@ -8,13 +8,13 @@ import pytest
 from poweron.adapters.db.repository import create_engine
 from poweron.adapters.db.voe_catalog import CatalogRow, VoeCatalog, stable_id
 from poweron.adapters.db.voe_outages import (
-    MAX_AGE,
     OutageRow,
     OutagesImportRefused,
     VoeOutages,
     parse_snapshot,
 )
 from poweron.core.domain.models import PlannedWork
+from poweron.core.domain.providers import VOE_OUTAGES_MAX_AGE
 
 NOW = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)  # 12:00 in Kyiv
 CITY = stable_id("Луцький", "Ківерці")
@@ -96,11 +96,13 @@ async def test_a_new_snapshot_replaces_the_old_one(engine: Any) -> None:
 async def test_a_snapshot_older_than_an_hour_is_ignored(engine: Any) -> None:
     await outages(engine).replace(parsed(EMERGENCY), NOW)
 
-    assert await outages(engine, NOW + MAX_AGE - timedelta(seconds=1)).emergency_outages(
-        CITY, STREET
-    )
+    assert await outages(
+        engine, NOW + VOE_OUTAGES_MAX_AGE - timedelta(seconds=1)
+    ).emergency_outages(CITY, STREET)
     assert (
-        await outages(engine, NOW + MAX_AGE + timedelta(seconds=1)).emergency_outages(CITY, STREET)
+        await outages(engine, NOW + VOE_OUTAGES_MAX_AGE + timedelta(seconds=1)).emergency_outages(
+            CITY, STREET
+        )
         == []
     )
 

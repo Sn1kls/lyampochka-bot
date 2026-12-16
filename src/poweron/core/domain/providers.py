@@ -4,6 +4,8 @@ Ternopil subqueues keep their plain keys ("4.1"), so stored data needs no migrat
 other providers' subqueues are namespaced ("voe:6.1").
 """
 
+from datetime import timedelta
+
 TOE = "toe"
 VOE = "voe"
 LOE = "loe"
@@ -22,6 +24,11 @@ HOE_CACHE_PREFIX = "hoe:"
 VOE_CACHE_PREFIX = "voe:"
 # The catalog_cache row whose `fetched_at` is the last Volyn catalogue import.
 VOE_CATALOG_IMPORTED_KEY = VOE_CACHE_PREFIX + "imported"
+# The same for the outages snapshot. Not under "voe:": the weekly catalogue import clears
+# every key with that prefix.
+VOE_OUTAGES_SNAPSHOT_KEY = "voe_outages:snapshot"
+# The Mac sends a snapshot every 15 minutes; one this old means it is asleep or offline.
+VOE_OUTAGES_MAX_AGE = timedelta(hours=1)
 
 
 # Providers that share a region; every other provider is a region of its own.
