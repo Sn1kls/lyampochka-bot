@@ -71,7 +71,7 @@ async def test_users_without_an_address_are_nudged_once(repository: SqlRepositor
 async def test_a_user_is_nudged_an_hour_after_joining(
     repository: SqlRepository, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(announcements_module, "QUIET_FROM", 24)  # no night, whenever it runs
+    monkeypatch.setattr(announcements_module, "is_night", lambda now: False)  # whenever it runs
     await register(repository, "101")
     announcements = Announcements(repository)
     joined = datetime.now(UTC)
