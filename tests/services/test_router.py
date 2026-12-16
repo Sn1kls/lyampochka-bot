@@ -145,27 +145,114 @@ async def test_router_on_powerbank_is_reminded_only_of_the_return_of_power(
     assert message.payload["at"] == kyiv(TODAY, 20, 30).isoformat()
 
 
-async def test_two_queues_going_off_together_are_one_router_reminder(
-    repository: SqlRepository, reminders: Reminders, subscriptions: Subscriptions
+async def test_a_forgotten_powerbank_does_not_silence_the_next_outage(
+    repository: SqlRepository,
+    reminders: Reminders,
+    subscriptions: Subscriptions,
+    subscription: Subscription,
 ) -> None:
-    user_id = await subscriptions.register("telegram", "2", "telegram", "2", now=NOW)
-    added = await subscriptions.add(
-        user_id,
-        "Дім",
-        TERNOPIL,
-        SADOVA,
-        Building(2, "2", "4.1"),
-        ["2.2", "4.1"],
-        ["2.2", "4.1"],
-        NOW,
-    )
-    await subscriptions.watch_router(user_id, added.id, enabled=True)
-    await save(repository, day_schedule(cherg_gpv="2.2", outages=OUTAGE_AT_20))
-    await save(repository, day_schedule(cherg_gpv="4.1", outages=OUTAGE_AT_20))
+    """It is empty by then, so the router needs it charged and switched again."""
+    await save(repository, day_schedule(outages=OUTAGE_AT_20))
+    await switch(subscriptions, subscription, kyiv(TODAY, 9))
 
     await reminders.tick(kyiv(TODAY, 19, 50))
 
+    [message] = await router_messages(repository)
+    assert message.kind is MessageKind.ROUTER_TO_POWERBANK
+
+    again = await switch(subscriptions, subscription, kyiv(TODAY, 19, 51))
+    assert again.on_powerbank_since == kyiv(TODAY, 19, 51)
+
+
+async def test_an_outage_longer_than_the_powerbank_still_ends_with_a_reminder(
+    repository: SqlRepository,
+    reminders: Reminders,
+    subscriptions: Subscriptions,
+    subscription: Subscription,
+) -> None:
+    hours = {f"{hour:02d}:{minute}": "1" for hour in range(12, 18) for minute in ("00", "30")}
+    await save(repository, day_schedule(outages=hours))
+    await switch(subscriptions, subscription, kyiv(TODAY, 11, 55))
+
+    await reminders.tick(kyiv(TODAY, 17, 55))
+
+    [message] = await router_messages(repository)
+    assert message.kind is MessageKind.ROUTER_TO_MAINS
+
+
+async def test_a_possible_outage_also_ends_with_a_reminder(
+    repository: SqlRepository,
+    reminders: Reminders,
+    subscriptions: Subscriptions,
+    subscription: Subscription,
+) -> None:
+    await save(repository, day_schedule(outages={"20:00": "10"}))
+    await switch(subscriptions, subscription, kyiv(TODAY, 19, 50))
+
+    await reminders.tick(kyiv(TODAY, 20, 25))
+
+    [message] = await router_messages(repository)
+    assert message.kind is MessageKind.ROUTER_TO_MAINS
+
+
+@pytest.fixture
+async def two_queues(repository: SqlRepository, subscriptions: Subscriptions) -> Subscription:
+    """Queue 2.2 is off 20:00–21:00, 4.1 is off 20:00–22:00."""
+    user_id = await subscriptions.register("telegram", "2", "telegram", "2", now=NOW)
+    building = Building(2, "2", "4.1")
+    queues = ["2.2", "4.1"]
+    added = await subscriptions.add(user_id, "Дім", TERNOPIL, SADOVA, building, queues, queues, NOW)
+    watched = await subscriptions.watch_router(user_id, added.id, enabled=True)
+    assert watched is not None
+    hour = {"20:00": "1", "20:30": "1"}
+    await save(repository, day_schedule(cherg_gpv="2.2", outages=hour))
+    two_hours = hour | {"21:00": "1", "21:30": "1"}
+    await save(repository, day_schedule(cherg_gpv="4.1", outages=two_hours))
+    return watched
+
+
+async def test_two_queues_going_off_together_are_one_router_reminder(
+    repository: SqlRepository, reminders: Reminders, two_queues: Subscription
+) -> None:
+    await reminders.tick(kyiv(TODAY, 19, 50))
+
     assert len(await router_messages(repository)) == 1
+
+
+async def test_power_is_back_only_when_every_queue_has_it(
+    repository: SqlRepository,
+    reminders: Reminders,
+    router_power: RouterPower,
+    subscriptions: Subscriptions,
+    two_queues: Subscription,
+) -> None:
+    [state] = await router_power.watched(two_queues.user_id, kyiv(TODAY, 19))
+    assert (state.offline_from, state.offline_until) == (kyiv(TODAY, 20), kyiv(TODAY, 22))
+
+    await switch(subscriptions, two_queues, kyiv(TODAY, 19, 50))
+    await reminders.tick(kyiv(TODAY, 20, 55))
+    assert await router_messages(repository) == []
+
+    await reminders.tick(kyiv(TODAY, 21, 55))
+    [message] = await router_messages(repository)
+    assert message.payload["at"] == kyiv(TODAY, 22).isoformat()
+
+
+async def test_the_end_is_unknown_while_tomorrow_is_not_published(
+    repository: SqlRepository,
+    reminders: Reminders,
+    router_power: RouterPower,
+    subscriptions: Subscriptions,
+    subscription: Subscription,
+) -> None:
+    await save(repository, day_schedule(outages={"23:30": "1"}))
+
+    [state] = await router_power.watched(subscription.user_id, kyiv(TODAY, 22))
+    assert (state.offline_from, state.offline_until) == (kyiv(TODAY, 23, 30), None)
+
+    await switch(subscriptions, subscription, kyiv(TODAY, 23))
+    await reminders.tick(kyiv(TODAY, 23, 56))
+    assert await router_messages(repository) == []
 
 
 async def test_router_on_mains_goes_offline_with_the_next_outage(

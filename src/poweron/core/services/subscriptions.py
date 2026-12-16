@@ -129,13 +129,14 @@ class Subscriptions:
     ) -> Subscription | None:
         """The router runs from a powerbank since then, or from the mains again (`since` None).
 
-        A repeated press keeps the first time: the powerbank drains from then. Nothing changes
+        A repeated press keeps the first time, as the powerbank drains from then, unless it
+        should be empty by now: then it must have been charged since. Nothing changes
         on an address whose router is not watched (an old button). None if not theirs.
         """
         subscription = await self._repository.subscription(user_id, subscription_id)
         if subscription is None or not subscription.watch_router:
             return subscription
-        if since is None or subscription.on_powerbank_since is None:
+        if since is None or not subscription.on_powerbank(since):
             await self._repository.update_settings(
                 user_id, subscription_id, {"on_powerbank_since": since}
             )

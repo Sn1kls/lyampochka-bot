@@ -77,7 +77,7 @@ async def test_router_card_goes_from_off_to_powerbank_and_back(
     assert "не стежу" in chat.edited_texts()[-1]
 
 
-async def test_yesterdays_powerbank_is_shown_with_its_date(
+async def test_an_empty_powerbank_is_shown_with_its_date_and_can_be_switched_either_way(
     chat: Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock(monkeypatch, kyiv(TODAY, 22))
@@ -88,8 +88,18 @@ async def test_yesterdays_powerbank_is_shown_with_its_date(
     clock(monkeypatch, kyiv(TODAY.replace(day=18), 9))
     await chat.say("/router")
 
-    assert "на павербанку з 17.10 22:00" in chat.sent_texts()[-1]
-    assert "до 02:00" in chat.sent_texts()[-1]
+    assert chat.sent_texts()[-1] == (
+        "🪫 <b>Дім</b>: роутер на павербанку з 17.10 22:00, тож заряд, мабуть, закінчився.\n\n"
+        "Де роутер зараз?"
+    )
+    assert button_texts(chat.last_reply_markup()) == [
+        ["🔋 Роутер на павербанку"],
+        ["🔌 Роутер на розетці"],
+        ["Не стежити"],
+    ]
+
+    await chat.press_button("🔋 Роутер на павербанку")
+    assert "на павербанку з 09:00" in chat.edited_texts()[-1]
 
 
 async def test_router_button_of_a_removed_address_says_so(chat: Chat) -> None:

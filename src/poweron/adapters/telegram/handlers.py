@@ -101,8 +101,9 @@ async def _show_settings(target: Message | CallbackQuery, subscription: Subscrip
 
 
 async def _show_router(target: Message | CallbackQuery, subscription: Subscription) -> None:
+    now = _now()
     await _respond(
-        target, render_router(subscription, _now()), keyboards.router_keyboard(subscription)
+        target, render_router(subscription, now), keyboards.router_keyboard(subscription, now)
     )
 
 

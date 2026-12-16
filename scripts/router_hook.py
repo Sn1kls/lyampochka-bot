@@ -24,7 +24,7 @@ ROUTERS = CACHE / "routers.json"
 LAST_ASKED = CACHE / "last-asked"
 REFRESH_SECONDS = 180
 REFRESH_SECONDS_WARNED = 60  # the owner may press the button any moment
-CACHE_LIFE_SECONDS = 12 * 3600
+CACHE_LIFE_SECONDS = 600  # after a break the first call only asks, and a later one tells
 WARN_MINUTES = 15
 WARN_AGAIN_MINUTES = 5
 REMOTE_COMMAND = "cd ~/lyampochka-bot && docker compose exec -T bot python -m poweron.router_status"
@@ -167,8 +167,10 @@ def timestamp(moment: str) -> float:
 
 
 def clock(moment: str) -> str:
-    """The server sends Kyiv time."""
-    return f"{datetime.fromisoformat(moment):%H:%M}"
+    """The server sends Kyiv time; the Mac's own zone only decides whether it is today."""
+    parsed = datetime.fromisoformat(moment)
+    is_today = parsed.date() == datetime.now(parsed.tzinfo).date()
+    return f"{parsed:%H:%M}" if is_today else f"{parsed:%d.%m %H:%M}"
 
 
 if __name__ == "__main__":

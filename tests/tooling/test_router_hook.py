@@ -154,6 +154,24 @@ def test_the_first_call_asks_the_server_in_the_background(mac: Mac) -> None:
     assert len((mac.root / "ssh.log").read_text().splitlines()) == 1  # shared by every call
 
 
+def test_an_old_answer_is_not_trusted_after_a_break(mac: Mac) -> None:
+    """The owner may have switched the router while no agent was asking."""
+    mac.knows(offline_in=-30, lasts=None, powerbank_for=270)
+    an_hour_ago = time.time() - 3600
+    os.utime(mac.cache, (an_hour_ago, an_hour_ago))
+
+    assert mac.tool_call() is None
+
+
+def test_yesterdays_powerbank_is_told_with_its_date(mac: Mac) -> None:
+    mac.knows(offline_in=-1200, lasts=None, powerbank_for=1440)
+
+    told = mac.tool_call()
+
+    yesterday = datetime.now(KYIV) - timedelta(days=1)
+    assert told is not None and f"since {yesterday:%d.%m} " in told
+
+
 @pytest.mark.parametrize("answer", ["", "not json", '{"label": 1}', "[1]", '[{"label": "x"}]'])
 def test_a_bad_answer_keeps_what_was_known(mac: Mac, answer: str) -> None:
     mac.knows(offline_in=10)

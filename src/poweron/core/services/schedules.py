@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
 from poweron.core.domain.models import KYIV, DayView, Interval, NextEvent, SlotState, Subscription
@@ -80,17 +81,32 @@ class Schedules:
                 had_sure_outage = is_outage and (had_sure_outage or interval.state is SlotState.OFF)
         return events
 
-    async def outages(self, cherg_gpv: str, now: datetime) -> list[tuple[datetime, datetime]]:
-        """Start and end of every outage not over yet, today and tomorrow; a possible one counts."""
-        outages: list[tuple[datetime, datetime]] = []
-        for interval in await self._intervals(cherg_gpv, now):
-            if not _is_outage(interval.state):
-                continue
-            start = interval.start
-            if outages and outages[-1][1] == start:
-                start = outages.pop()[0]
-            outages.append((start, interval.end))
-        return [(start, end) for start, end in outages if end > now]
+    async def outages(
+        self, subqueues: Sequence[str], now: datetime
+    ) -> list[tuple[datetime, datetime | None]]:
+        """When any of the subqueues is off, today and tomorrow; a possible outage counts.
+
+        Only outages not over yet. The end is None where the published schedule ends with it.
+        """
+        windows: list[tuple[datetime, datetime | None]] = []
+        for subqueue in subqueues:
+            intervals = await self._intervals(subqueue, now)
+            for interval in intervals:
+                if _is_outage(interval.state):
+                    last = interval is intervals[-1]
+                    windows.append((interval.start, None if last else interval.end))
+        merged: list[tuple[datetime, datetime | None]] = []
+        for start, end in sorted(windows, key=lambda window: window[0]):
+            if merged:
+                previous_start, previous_end = merged[-1]
+                if previous_end is None:
+                    break
+                if start <= previous_end:
+                    end = None if end is None else max(end, previous_end)
+                    merged[-1] = (previous_start, end)
+                    continue
+            merged.append((start, end))
+        return [(start, end) for start, end in merged if end is None or end > now]
 
     async def _intervals(self, cherg_gpv: str, now: datetime) -> list[Interval]:
         today = now.astimezone(KYIV).date()

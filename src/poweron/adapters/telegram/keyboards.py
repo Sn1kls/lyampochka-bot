@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Literal
 
 from aiogram.enums import ButtonStyle
@@ -338,11 +339,15 @@ def settings_keyboard(subscription: Subscription) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-def router_keyboard(subscription: Subscription) -> InlineKeyboardMarkup:
+def router_keyboard(subscription: Subscription, now: datetime) -> InlineKeyboardMarkup:
     if not subscription.watch_router:
         return _router_buttons(subscription.id, "watch")
-    switch: RouterAction = "powerbank" if subscription.on_powerbank_since is None else "mains"
-    return _router_buttons(subscription.id, switch, "unwatch")
+    actions: list[RouterAction] = []
+    if not subscription.on_powerbank(now):
+        actions.append("powerbank")
+    if subscription.on_powerbank_since is not None:
+        actions.append("mains")
+    return _router_buttons(subscription.id, *actions, "unwatch")
 
 
 def router_reminder_keyboard(subscription_id: int, *, to_powerbank: bool) -> InlineKeyboardMarkup:

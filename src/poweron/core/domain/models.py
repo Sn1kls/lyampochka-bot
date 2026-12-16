@@ -150,6 +150,10 @@ class Subscription:
         since = self.on_powerbank_since
         return None if since is None else since + POWERBANK_LIFE
 
+    def on_powerbank(self, now: datetime) -> bool:
+        """False once it should be empty, even if the user never said the router is back."""
+        return self.powerbank_until is not None and now < self.powerbank_until
+
     @property
     def instance_key(self) -> str:
         """Id plus creation time: SQLite may reuse the id of a deleted subscription."""

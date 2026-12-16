@@ -329,7 +329,12 @@ def render_router(subscription: Subscription, now: datetime) -> str:
         return texts.ROUTER_ON_MAINS.format(label=label)
     since = subscription.on_powerbank_since.astimezone(KYIV)
     started_today = since.date() == now.astimezone(KYIV).date()
-    return texts.ROUTER_ON_POWERBANK.format(
+    template = (
+        texts.ROUTER_ON_POWERBANK
+        if subscription.on_powerbank(now)
+        else texts.ROUTER_POWERBANK_EMPTY
+    )
+    return template.format(
         label=label,
         since=f"{since:%H:%M}" if started_today else f"{since:%d.%m %H:%M}",
         until=f"{subscription.powerbank_until.astimezone(KYIV):%H:%M}",

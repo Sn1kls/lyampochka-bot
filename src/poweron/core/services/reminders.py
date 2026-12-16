@@ -24,8 +24,8 @@ class Reminders:
     reminded. The return of power is always reminded from its possible moment: power often
     comes back as switching starts, so a countdown to the sure moment would come too late.
 
-    A watched router gets its own messages, `router_to_powerbank` before an outage and, once on
-    the powerbank, `router_to_mains` before the power returns. Their payload: {"subscription_id":
+    A watched router gets its own messages, `router_to_powerbank` before an outage and, once
+    switched, `router_to_mains` before every queue has power again. Their payload: {"subscription_id":
     int, "label": str, "address_count": int, "minutes": int, "at": ISO datetime}.
     """
 
@@ -60,10 +60,13 @@ class Reminders:
                         now,
                         address_counts[subscription.user_id],
                     )
-                    if subscription.watch_router:
-                        messages += _router_messages(
-                            subscription, possible, now, address_counts[subscription.user_id]
-                        )
+                if subscription.watch_router:
+                    messages += _router_messages(
+                        subscription,
+                        await self._schedules.outages(subscription.tracked_subqueues, now),
+                        now,
+                        address_counts[subscription.user_id],
+                    )
             except Exception:
                 logger.exception("reminders failed for subscription %s", subscription.id)
         await self._repository.enqueue_messages(messages)
@@ -92,22 +95,26 @@ def _due_messages(
 
 
 def _router_messages(
-    subscription: Subscription, events: list[NextEvent], now: datetime, address_count: int
+    subscription: Subscription,
+    outages: list[tuple[datetime, datetime | None]],
+    now: datetime,
+    address_count: int,
 ) -> list[OutboxMessage]:
-    """Switch to the powerbank 10 and 5 minutes before an outage; back 5 before the power.
-
-    The dedupe key has no queue: one router, however many queues go off at that moment.
-    """
-    on_powerbank = subscription.on_powerbank_since is not None
-    kind = MessageKind.ROUTER_TO_MAINS if on_powerbank else MessageKind.ROUTER_TO_POWERBANK
-    steps = TO_MAINS_MINUTES if on_powerbank else TO_POWERBANK_MINUTES
+    """An empty powerbank gets both: the next outage needs it again, and the router may still
+    be on it when this one ends."""
+    changes: list[tuple[MessageKind, datetime, tuple[int, ...]]] = []
+    for start, end in outages:
+        if not subscription.on_powerbank(now):
+            changes.append((MessageKind.ROUTER_TO_POWERBANK, start, TO_POWERBANK_MINUTES))
+        if subscription.on_powerbank_since is not None and end is not None:
+            changes.append((MessageKind.ROUTER_TO_MAINS, end, TO_MAINS_MINUTES))
     messages = []
-    for event in events:
-        minutes = math.ceil((event.earliest - now).total_seconds() / 60)
+    for kind, moment, steps in changes:
+        minutes = math.ceil((moment - now).total_seconds() / 60)
         step = next((step for step in steps if minutes <= step), None)
-        if event.power_on is not on_powerbank or minutes <= 0 or step is None:
+        if minutes <= 0 or step is None:
             continue
-        at = event.earliest.isoformat()
+        at = moment.isoformat()
         messages.append(
             OutboxMessage(
                 user_id=subscription.user_id,

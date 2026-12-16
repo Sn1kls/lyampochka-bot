@@ -12,7 +12,7 @@ def test_empty_values_in_env_fall_back_to_defaults(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("BOT_TOKEN", "123:secret")
     monkeypatch.setenv("ADMIN_CHAT_ID", "")
     monkeypatch.setenv("CONTACT", "")
-    monkeypatch.setenv("ROUTER_PILOT_IDS", "")
+    monkeypatch.setenv("ROUTER_PILOT_IDS", "[]")
 
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
 
@@ -23,10 +23,13 @@ def test_empty_values_in_env_fall_back_to_defaults(monkeypatch: pytest.MonkeyPat
     assert "secret" not in repr(settings)
 
 
-def test_router_pilot_is_the_listed_chats_and_the_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("listed", ["8,9", " 8, 9 ", "[8, 9]"])
+def test_router_pilot_is_the_listed_chats_and_the_owner(
+    monkeypatch: pytest.MonkeyPatch, listed: str
+) -> None:
     monkeypatch.setenv("BOT_TOKEN", "123:secret")
     monkeypatch.setenv("ADMIN_CHAT_ID", "7")
-    monkeypatch.setenv("ROUTER_PILOT_IDS", "[8, 9]")
+    monkeypatch.setenv("ROUTER_PILOT_IDS", listed)
 
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
 
