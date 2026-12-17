@@ -142,20 +142,44 @@ async def test_a_stop_is_honoured_between_streets(repository: SqlRepository) -> 
 async def test_one_loss_of_power_is_one_push_and_an_emergency_wins(
     repository: SqlRepository,
 ) -> None:
+    """The push says since when there is no light and the last promised end."""
     await live_at(repository, "voe:6.1")
     longer = replace(
         OUTAGE,
         starts_at=OUTAGE.starts_at + timedelta(seconds=30),
         ends_at=OUTAGE.ends_at + timedelta(hours=3),
     )
-    pushes = OutagePushes(repository, {VOE: FakeOutages(outages=[OUTAGE, longer], works=[WORK])})
+    source = FakeOutages(outages=[longer, OUTAGE], works=[WORK])
+    pushes = OutagePushes(repository, {VOE: source})
 
     await pushes.check(NOW)
     await pushes.check(OUTAGE.ends_at)  # the shorter row is over, the power is still off
+    source.outages = []
+    await pushes.check(NOW + timedelta(minutes=15))  # only the planned row is left
 
     [message] = await messages(repository)
     assert message.payload["outage_kind"] == "emergency"
+    assert message.payload["starts_at"] == OUTAGE.starts_at.isoformat()
     assert message.payload["ends_at"] == longer.ends_at.isoformat()
+
+
+async def test_a_row_joining_an_announced_outage_is_not_news(repository: SqlRepository) -> None:
+    await live_at(repository, "voe:6.1")
+    source = FakeOutages()
+    await OutagePushes(repository, {VOE: source}).check(NOW)
+
+    source.outages = [
+        replace(OUTAGE, starts_at=OUTAGE.starts_at - timedelta(minutes=1)),
+        OUTAGE,
+        replace(OUTAGE, starts_at=NOW, ends_at=OUTAGE.ends_at + timedelta(hours=3)),
+    ]
+    # A new instance, as after a restart: what was announced is read from the database.
+    restarted = OutagePushes(repository, {VOE: source})
+    await restarted.check(NOW + timedelta(minutes=15))
+    source.outages = source.outages[2:]
+    await restarted.check(NOW + timedelta(minutes=30))
+
+    assert len(await messages(repository)) == 1
 
 
 async def test_a_source_down_for_an_hour_reaches_the_admin(repository: SqlRepository) -> None:
