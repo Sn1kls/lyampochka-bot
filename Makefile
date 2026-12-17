@@ -80,6 +80,6 @@ install-volyn-sync:
 		launchctl bootstrap gui/$$(id -u) ~/Library/LaunchAgents/ua.lyampochka.$$job.plist; \
 	done
 	@echo "installed: queues every Monday 10:00 (~/Library/Logs/lyampochka-volyn-sync.log),"
-	@echo "outages every 15 min (~/Library/Logs/lyampochka-volyn-outages.log)"
+	@echo "outages every 5 min (~/Library/Logs/lyampochka-volyn-outages.log)"
 	@echo "rerun after changing any script: the jobs use the copies in $(VOLYN_SYNC_DIR)"
 

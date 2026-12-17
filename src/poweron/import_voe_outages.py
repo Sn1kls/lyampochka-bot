@@ -2,7 +2,7 @@
 
     python -m poweron.import_voe_outages < outages.json
 
-Runs every 15 minutes inside the running bot container (`docker compose exec`), whose memory
+Runs every 5 minutes inside the running bot container (`docker compose exec`), whose memory
 limit it shares, so it stays light: no aiogram, no migrations (the bot ran them on start).
 """
 

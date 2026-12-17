@@ -1,4 +1,4 @@
-"""Volyn outages going on now, imported every 15 minutes from the owner's Mac.
+"""Volyn outages going on now, imported every 5 minutes from the owner's Mac.
 
 The Mac runs `scripts/export_volyn_outages.py` (the server is challenged by Cloudflare on
 energy.volyn.ua) and pipes its JSON into `python -m poweron.import_voe_outages`.

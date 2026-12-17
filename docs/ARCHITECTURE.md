@@ -26,7 +26,7 @@ oblenergo ──fetch──▶ Polling ──version + outbox rows (one transact
 |---|---|
 | `core/domain/` | pure logic: `models.py` (dataclasses), `schedule.py` (slots → UTC intervals, DST-safe), `diff.py` (change between versions), `providers.py` (region keys) |
 | `core/ports.py` | every Protocol (`ScheduleSource`, `CatalogSource`, `Repository`, `Notifier`, …) and the `SourceError` family |
-| `core/services/` | one class per job: `polling`, `reminders`, `groups` (`SubqueueChecker`, daily queue re-check), `planned_works`, `current_outages` (the emergency or planned outage on the user's building now, asked live by the bot; an emergency wins), `outage_pushes` (the same outages pushed once each, every 15 min), `notifications` (outbox dispatch), `router` (when a watched router is expected to lose power), `subscriptions`, `catalog`, `schedules`, `feedback`, `status`, `alerts`, `backups` |
+| `core/services/` | one class per job: `polling`, `reminders`, `groups` (`SubqueueChecker`, daily queue re-check), `planned_works`, `current_outages` (the emergency or planned outage on the user's building now, asked live by the bot; an emergency wins), `outage_pushes` (the same outages pushed once each; Volyn and Lviv every 5 min, Ternopil every 15), `notifications` (outbox dispatch), `router` (when a watched router is expected to lose power), `subscriptions`, `catalog`, `schedules`, `feedback`, `status`, `alerts`, `backups` |
 | `adapters/toe_api/` | Ternopil JSON API: schedules, catalogue, planned works, emergency outages, a circuit breaker per endpoint |
 | `adapters/voe_api/` | Volyn: archive PNGs decoded from pixels (`image.py`) |
 | `adapters/loe_api/` | Lviv: schedule text per group (`schedule.py`) and the catalogue, both live from the oblenergo's APIs |
@@ -38,7 +38,7 @@ oblenergo ──fetch──▶ Polling ──version + outbox rows (one transact
 | `adapters/telegram/` | `handlers.py` (commands, FSM for the `/add` wizard, rename and feedback), `render.py` (payload → HTML), `keyboards.py`, `texts.py` (all Ukrainian), `notifier.py` |
 | `router_status.py` | CLI that prints the owner's `RouterPower` as JSON; `scripts/router_hook.py` on the Mac calls it over ssh and warns Claude Code agents |
 | `import_voe.py` | CLI that loads the weekly Volyn address → queue export |
-| `import_voe_outages.py` | CLI that swaps the Volyn outages snapshot, piped from the Mac every 15 min into the running bot container |
+| `import_voe_outages.py` | CLI that swaps the Volyn outages snapshot, piped from the Mac every 5 min into the running bot container |
 | `scripts/` | live probes (`probe*.py`), Volyn export/sync, deploy, simulate, restore, admin one-offs (`list_users`, `add_volyn_address`) |
 
 Import-linter (`pyproject.toml`) enforces it: `core` sees only stdlib and pydantic, and adapters never import each other.

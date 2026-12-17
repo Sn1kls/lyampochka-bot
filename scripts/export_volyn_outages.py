@@ -1,8 +1,9 @@
 """Export the outages going on now in the whole Volyn oblast (emergency and planned).
 
 The page (energy.volyn.ua …/chomu-nemaie-elektropostachannia/) is behind a Cloudflare challenge
-for the production server, so this runs every 15 minutes on the owner's Mac and the result is
-piped into the bot: see `scripts/sync_volyn_outages.sh`. The site refreshes it every 30 minutes.
+for the production server, so this runs every 5 minutes on the owner's Mac and the result is
+piped into the bot: see `scripts/sync_volyn_outages.sh`. The site refreshes it as often
+(its text says 30 minutes, its «Оновлено» stamp moves every 5).
 
 The settlement field matches a substring and results are not capped, so one request per vowel
 covers every settlement. Stdlib only, sequential, at least 1.5 s between requests.
@@ -20,7 +21,7 @@ import time
 from export_volyn_queues import REQUEST_INTERVAL, VOWELS, TableParser, buildings, post
 
 URL = "https://energy.volyn.ua/spozhyvacham/perervy-u-elektropostachanni/chomu-nemaie-elektropostachannia/"
-USER_AGENT = "poweron-bot (personal use; outages every 15 min)"
+USER_AGENT = "poweron-bot (personal use; outages every 5 min)"
 HEADER = ["Район", "Нас. пункт", "Вулиця", "Будинок", "Тип", "Причина"]
 KINDS = {"Аварійне вимкнення": "emergency", "Планове вимкнення": "planned"}
 SCHEDULE_KINDS = {"Застосування ГПВ", "Застосування ГАВ"}

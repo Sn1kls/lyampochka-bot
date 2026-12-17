@@ -1,5 +1,5 @@
 #!/bin/sh
-# Volyn outages sync, run every 15 minutes on the owner's Mac (a Ukrainian IP: the server is
+# Volyn outages sync, run every 5 minutes on the owner's Mac (a Ukrainian IP: the server is
 # challenged by Cloudflare on energy.volyn.ua). Exports the outages going on now in the whole
 # oblast and pipes them into the running bot container, which swaps its snapshot.
 #

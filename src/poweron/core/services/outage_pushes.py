@@ -54,14 +54,18 @@ class OutagePushes:
         # in the middle of such an outage may repeat its push; store them if that ever bothers.
         self._covered: set[str] = set()
 
-    async def check(self, now: datetime, should_stop: Callable[[], bool] = never_stop) -> None:
+    async def check(
+        self,
+        now: datetime,
+        should_stop: Callable[[], bool] = never_stop,
+        providers: Callable[[str], bool] = lambda provider: True,
+    ) -> None:
         by_street: dict[tuple[str, int, int], list[Subscription]] = defaultdict(list)
         for subscription in await self._repository.all_subscriptions():
-            if subscription.notify_on_update and subscription.provider in self._sources:
+            provider = subscription.provider
+            if subscription.notify_on_update and provider in self._sources and providers(provider):
                 address = subscription.address
-                by_street[subscription.provider, address.city_id, address.street_id].append(
-                    subscription
-                )
+                by_street[provider, address.city_id, address.street_id].append(subscription)
         queued = 0
         for (provider, city_id, street_id), subscribers in by_street.items():
             if should_stop():
