@@ -13,7 +13,7 @@ from poweron.core.domain.models import (
 from poweron.core.ports import CurrentOutageSource, SourceError
 
 CACHE_TTL = timedelta(minutes=5)
-# The timeout cuts the client's retries short, so its breaker never opens for these endpoints.
+# The timeout cuts the client's retries short, so from here its breaker never opens.
 FAILURE_TTL = timedelta(minutes=1)
 TIMEOUT_SEC = 3.0
 
@@ -46,8 +46,7 @@ class CurrentOutages:
         for kind in (OutageKind.EMERGENCY, OutageKind.PLANNED):
             key = (subscription.provider, kind, address.city_id, address.street_id)
             for work in await self._works(source, key, address, now, deadline):
-                # The oblenergo leaves some outages open for days after their planned end.
-                if work.starts_at <= now < work.ends_at and work.affects(address.building_name):
+                if work.going_on(address.building_name, now):
                     return CurrentOutage(kind, work)
         return None
 

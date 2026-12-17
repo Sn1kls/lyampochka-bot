@@ -547,3 +547,11 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - First built as a flag per queue with a new column; the review found eight cases it got wrong (two queues, midnight, a suspended tomorrow, the router), all because the operator suspends a day, not a queue. The bot's separate live check is gone with it: «графік не діє» now appears with the poll, up to 5 minutes later.
 - Decision (owner): not to wait for the status to be seen live. Untested on a real answer; the admin alert stays for that.
 - Known limits: Kyiv oblast's mirror has emergency shutdowns only as free text. A router on a powerbank at an address with two queues is told to go back to the mains by the queue whose schedule applies.
+
+## 2026-12-17: Pushes about outages going on now
+
+- Done: «⚠️ Дім: аварійне відключення з 04:25, світло обіцяють дати о 09:20», once per outage, for Ternopil (emergency only, planned works are announced ahead), Volyn and Lviv (emergency and planned). Same switch as the schedule updates, no push about the end, silent at night.
+- Lviv also got the line about the current outage in «Графік» and «Що далі».
+- Decisions (owner): the rules above, agreed on 2026-11-26; silent nights added now, since the Volyn observation showed emergency rows 1–4 h late (`docs/volyn-notes.md`). So the push explains an outage rather than warns of it.
+- The first pass after the release pushes every outage going on at that moment.
+- Not covered: Khmelnytskyi has an emergency list per district on its site, but no emergency was there to look at; DTEK's regions have no list the server can read.

@@ -480,7 +480,7 @@ def test_render_settings_shows_each_setting() -> None:
     assert render_settings(subscription) == "\n".join(
         [
             "⚙️ Налаштування для <b>Дім &lt;&amp;&gt;</b>",
-            "Сповіщення про оновлення графіка і планові роботи: вимкнено",
+            "Сповіщення про оновлення графіка, планові й аварійні відключення: вимкнено",
             "🪫 Нагадати перед вимкненням: 15 хв",
             "🔋 Нагадати перед поверненням світла: без",
             "⏱ Нагадувати до: можливого відключення 🟡",
@@ -495,6 +495,12 @@ def test_volyn_settings_have_no_reminder_mode_since_it_has_no_switching() -> Non
     volyn = replace(SUBSCRIPTION, subqueues=("voe:6.1",), tracked_subqueues=("voe:6.1",))
 
     assert "⏱" not in render_settings(volyn)
+
+
+def test_settings_promise_outage_pushes_only_where_there_are_some() -> None:
+    kyiv = replace(SUBSCRIPTION, subqueues=("kem:1.1",), tracked_subqueues=("kem:1.1",))
+
+    assert "Сповіщення про оновлення графіка: увімкнено" in render_settings(kyiv)
 
 
 def planned_payload(**changes: object) -> dict[str, object]:

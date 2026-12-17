@@ -8,13 +8,14 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyParameters
 
-from poweron.core.domain.models import MessageKind
+from poweron.core.domain.models import MessageKind, is_night
 from poweron.core.ports import DeliveryTargetGone
 
 from . import texts
 from .keyboards import actions_keyboard, menu_keyboard, router_reminder_keyboard
 from .render import (
     ROUTER_REMINDERS,
+    render_outage_push,
     render_planned_work,
     render_reminder,
     render_router_reminder,
@@ -43,6 +44,8 @@ def _render(kind: str, payload: Mapping[str, Any]) -> str:
             return render_subqueues_changed(payload)
         case MessageKind.PLANNED_WORK:
             return render_planned_work(payload)
+        case MessageKind.CURRENT_OUTAGE:
+            return render_outage_push(payload)
         case MessageKind.MENU_UPDATED:
             return texts.MENU_UPDATED
         case MessageKind.NO_ADDRESS:
@@ -79,6 +82,10 @@ class TelegramNotifier:
 
     async def send(self, address: str, kind: str, payload: Mapping[str, Any]) -> str:
         text = _render(kind, payload)
+        # News about the menu alone is not worth a buzz; an outage at night is often hours old.
+        silent = kind == MessageKind.MENU_UPDATED or (
+            kind == MessageKind.CURRENT_OUTAGE and is_night(datetime.now(UTC))
+        )
         reply_to = payload.get("reply_to")
         await self._wait_for_slot()
         try:
@@ -86,8 +93,7 @@ class TelegramNotifier:
                 int(address),
                 text,
                 reply_markup=_markup(kind, payload),
-                # News about the menu alone is not worth a buzz.
-                disable_notification=True if kind == MessageKind.MENU_UPDATED else None,
+                disable_notification=silent or None,
                 # Still sent when the user has deleted the message it answers.
                 reply_parameters=None
                 if reply_to is None
