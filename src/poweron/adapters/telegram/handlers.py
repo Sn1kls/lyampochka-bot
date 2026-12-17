@@ -502,7 +502,9 @@ async def _next_text(
     schedules: Schedules, outages: CurrentOutages | None, subscription: Subscription
 ) -> str:
     now = _now()
-    text = render_next(subscription, await schedules.next_event(subscription, now), now)
+    today = await schedules.day(subscription, now.astimezone(KYIV).date())
+    suspended = [view.cherg_gpv for view in today if view.suspended]
+    text = render_next(subscription, await schedules.next_event(subscription, now), now, suspended)
     return await _with_outage(outages, subscription, now, text)
 
 

@@ -136,10 +136,7 @@ async def run(role: str, settings: Settings) -> None:
                         timedelta(seconds=settings.poll_interval_sec),
                     ),
                     admin_chat_id=settings.admin_chat_id,
-                    outages=CurrentOutages(
-                        {TOE: toe_client, VOE: VoeOutages(engine)},
-                        suspensions={DNEM: yasno_client, CEK: yasno_client, KEM: kyiv_client},
-                    ),
+                    outages=CurrentOutages({TOE: toe_client, VOE: VoeOutages(engine)}),
                     router_pilot=settings.router_pilot,
                 )
                 polling_task = group.create_task(

@@ -82,8 +82,6 @@ class PlannedWork:
 class OutageKind(StrEnum):
     EMERGENCY = "emergency"
     PLANNED = "planned"
-    # The operator's emergency shutdowns: no schedule applies, so there is no work to show.
-    SUSPENDED = "suspended"
 
 
 @dataclass(frozen=True)
@@ -91,7 +89,7 @@ class CurrentOutage:
     """An outage going on right now on the subscription's building."""
 
     kind: OutageKind
-    work: PlannedWork | None
+    work: PlannedWork
 
 
 @dataclass(frozen=True)
@@ -110,6 +108,7 @@ POWERBANK_LIFE = timedelta(hours=4)
 
 class MessageKind(StrEnum):
     SCHEDULE_UPDATED = "schedule_updated"
+    SCHEDULE_SUSPENDED = "schedule_suspended"
     REMINDER_OFF = "reminder_off"
     REMINDER_ON = "reminder_on"
     ROUTER_TO_POWERBANK = "router_to_powerbank"
@@ -222,6 +221,11 @@ class DayView:
     intervals: list[Interval]
     published_at: datetime
     checked_at: datetime
+
+    @property
+    def suspended(self) -> bool:
+        """Emergency shutdowns: the day's schedule does not apply, so it has no intervals."""
+        return not self.intervals
 
 
 @dataclass(frozen=True)

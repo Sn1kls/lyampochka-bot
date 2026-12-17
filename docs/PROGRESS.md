@@ -539,3 +539,11 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 
 - Found by the Gemini review: «оновлено 08:37» for a schedule published at 10:37. The database returns UTC, and the message printed it unconverted for every region, though "as is" was decided for Ternopil's `dateCreate` only. Lviv, Dnipropetrovsk and Khmelnytskyi showed it in production.
 - Fix: every region but Ternopil and Volyn (one API, `dateCreate` as on the site) shows Kyiv time. Only this label was wrong, not the schedules or reminders.
+
+## 2026-12-17: Emergency shutdowns: a push, and no reminders
+
+- The last schedule of a day stayed in force after emergency shutdowns began, so reminders kept coming for a cancelled schedule (Dnipropetrovsk in production, Kyiv since 0.23.0).
+- Done: a suspended day is stored as a version of the schedule. One push when it begins, the usual update push with «✅ Графік знову діє» when the schedule is back, no reminders in between. Details in `docs/dnipro-notes.md`.
+- First built as a flag per queue with a new column; the review found eight cases it got wrong (two queues, midnight, a suspended tomorrow, the router), all because the operator suspends a day, not a queue. The bot's separate live check is gone with it: «графік не діє» now appears with the poll, up to 5 minutes later.
+- Decision (owner): not to wait for the status to be seen live. Untested on a real answer; the admin alert stays for that.
+- Known limits: Kyiv oblast's mirror has emergency shutdowns only as free text. A router on a powerbank at an address with two queues is told to go back to the mains by the queue whose schedule applies.

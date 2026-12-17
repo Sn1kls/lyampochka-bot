@@ -23,7 +23,7 @@ from poweron.core.domain.providers import (
     provider_of,
     scoped_subqueue,
 )
-from poweron.core.domain.schedule import day_slots
+from poweron.core.domain.schedule import SUSPENDED_DAY, day_slots
 from poweron.core.domain.text import LATIN_LOOKALIKES, TYPE_PREFIX, normalise
 from poweron.core.ports import ApiSchemaError, SourceError, SourceUnavailable
 
@@ -153,15 +153,18 @@ class YasnoClient:
                 continue
             if day.status == SUSPENDED:
                 await self._report_suspended(provider_of(cherg_gpv), day.date.date())
-                continue
-            if day.status not in WITH_SCHEDULE:
+            elif day.status not in WITH_SCHEDULE:
                 raise ApiSchemaError(f"yasno {cherg_gpv}: unknown day status {day.status!r}")
             schedules.append(
                 DaySchedule(
                     cherg_gpv=cherg_gpv,
                     day=day.date.date(),
                     created_at=group.updatedOn.astimezone(KYIV),
-                    slots=day_slots(_codes(cherg_gpv, day)),
+                    slots=(
+                        SUSPENDED_DAY
+                        if day.status == SUSPENDED
+                        else day_slots(_codes(cherg_gpv, day))
+                    ),
                 )
             )
         return schedules
@@ -174,15 +177,6 @@ class YasnoClient:
         logger.warning("yasno %s: emergency shutdowns on %s", provider, day)
         if self._on_suspended is not None:
             await self._on_suspended(f"{provider} {day}")
-
-    async def suspended(self, cherg_gpv: str) -> bool:
-        """Today is emergency shutdowns: the operator says no schedule applies."""
-        group = (await self._groups(provider_of(cherg_gpv))).get(plain_subqueue(cherg_gpv))
-        today = self._now().astimezone(KYIV).date()
-        return group is not None and any(
-            day is not None and day.status == SUSPENDED and day.date.date() == today
-            for day in (group.today, group.tomorrow)
-        )
 
     async def cities(self) -> list[City]:
         if self._region.only_city is not None:
