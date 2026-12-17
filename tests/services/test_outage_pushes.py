@@ -143,14 +143,19 @@ async def test_one_loss_of_power_is_one_push_and_an_emergency_wins(
     repository: SqlRepository,
 ) -> None:
     await live_at(repository, "voe:6.1")
-    second_row = replace(OUTAGE, id=5, starts_at=OUTAGE.starts_at + timedelta(seconds=30))
-    source = FakeOutages(outages=[second_row, OUTAGE], works=[WORK])
+    longer = replace(
+        OUTAGE,
+        starts_at=OUTAGE.starts_at + timedelta(seconds=30),
+        ends_at=OUTAGE.ends_at + timedelta(hours=3),
+    )
+    pushes = OutagePushes(repository, {VOE: FakeOutages(outages=[OUTAGE, longer], works=[WORK])})
 
-    await OutagePushes(repository, {VOE: source}).check(NOW)
+    await pushes.check(NOW)
+    await pushes.check(OUTAGE.ends_at)  # the shorter row is over, the power is still off
 
     [message] = await messages(repository)
     assert message.payload["outage_kind"] == "emergency"
-    assert message.payload["starts_at"] == OUTAGE.starts_at.isoformat()
+    assert message.payload["ends_at"] == longer.ends_at.isoformat()
 
 
 async def test_a_source_down_for_an_hour_reaches_the_admin(repository: SqlRepository) -> None:

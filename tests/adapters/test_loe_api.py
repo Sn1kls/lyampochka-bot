@@ -486,3 +486,24 @@ async def test_rows_that_are_not_an_outage_of_known_buildings_are_left_out(
     respx.get(ACCIDENTS_URL).respond(json=[ACCIDENTS[0] | change, *ACCIDENTS[1:]])
 
     assert await client.emergency_outages(*street_of(ACCIDENTS[0])) == []
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("listed", "building", "affected"),
+    [
+        ("18, 18,20, 20", "18,20", True),
+        ("18,20", "18", False),
+        ("43, ПРИМ.15, 45", "43, ПРИМ.15", True),
+        ("43, ПРИМ.15, 45", "45", True),
+        ("1, 2,,, 2.", "2,,", True),
+    ],
+)
+async def test_a_building_name_may_hold_a_comma(
+    client: LoeClient, listed: str, building: str, affected: bool
+) -> None:
+    respx.get(ACCIDENTS_URL).respond(json=[ACCIDENTS[0] | {"buildingNames": listed}])
+
+    [outage] = await client.emergency_outages(*street_of(ACCIDENTS[0]))
+
+    assert outage.affects(building) is affected

@@ -68,7 +68,7 @@ From the production VM (Oracle, Stockholm), with an honest User-Agent, on 2026-1
 - When «Tomorrow» gets filled (the archive says mostly 16:00–21:00), and what happens to both items at midnight: does «Today» switch to the former «Tomorrow» at once? Run the probe once in the evening and once after midnight.
 - Whether «Today» ever carries yesterday's text for a while after midnight. The day in the text decides, so the parser is safe either way.
 - **Outages going on now** (looked at on 2026-12-17): `GET /pw_accidents?pagination=false` on the power API gives the whole oblast in one answer, a bare list of about 500 rows (560 KB, 0.2 s), from the production server too.
-  - Item: `city`, `street`, `buildingNames` («1, 25»), `dateEvent` (start), `datePlanIn` (promised end), `typeOff`, `koment`. Real offsets (`+02:00`), unlike Ternopil. The ids are the catalogue's.
+  - Item: `city`, `street`, `buildingNames` («1, 25»; the separator is a comma **and** a space, «18,20» is one building), `dateEvent` (start), `datePlanIn` (promised end), `typeOff`, `koment`. Real offsets (`+02:00`), unlike Ternopil. The ids are the catalogue's.
   - `typeOff`: 1 = emergency (47 rows), 0 = planned (465), 30 = unknown, 3 rows an hour long; left out. `switchSubReason` was 0 in every row; the client keeps only 0, since in Ternopil's twin list 2 is the hourly schedule being applied (not seen here: check during a schedule). A `typeOff` filter in the query is ignored, `city.id` + `street.id` work.
   - Every row had buildings; one without them would be skipped, not read as the whole street.
   - Every row had started and none was past its end. Nothing ahead: `pw_accident_planeds` was empty for the one city asked.

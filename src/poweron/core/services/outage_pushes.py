@@ -32,7 +32,8 @@ logger = logging.getLogger(__name__)
 class OutagePushes:
     """Announces once each outage the oblenergo lists on a subscription's building right now.
 
-    Of several at a time only one is announced: an emergency first, then the earliest.
+    Of several at a time only one is announced: an emergency first, then the one
+    that ends last, so the end of a shorter one brings no second push.
 
     Payload of `current_outage`: {"subscription_id": int, "label": str, "outage_kind": OutageKind,
     "starts_at": ISO, "ends_at": ISO, "reason": str (may be empty)}.
@@ -67,7 +68,8 @@ class OutagePushes:
                     for kind in PUSHED_KINDS[provider]
                     for outage in sorted(
                         await self._outages(provider, kind, city_id, street_id, now),
-                        key=lambda outage: outage.starts_at,
+                        key=lambda outage: outage.ends_at,
+                        reverse=True,
                     )
                 ]
                 self._down_since.pop(provider, None)

@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from importlib.metadata import version
+from itertools import pairwise
 from typing import Any
 
 import httpx
@@ -316,7 +317,13 @@ def _validate[Model](adapter: TypeAdapter[Model], data: Any, endpoint: str) -> M
 
 
 def _names(listed: str | None) -> tuple[str, ...]:
-    return tuple(name for part in (listed or "").split(",") if (name := part.strip()))
+    """Names are split by a comma and a space; a comma alone belongs to the name («18,20»).
+
+    «43, ПРИМ.15» is one name too, so a part that starts with no digit also counts joined.
+    """
+    parts = [name for part in (listed or "").split(", ") if (name := part.strip())]
+    joined = [f"{name}, {rest}" for name, rest in pairwise(parts) if not rest[0].isdigit()]
+    return (*parts, *joined)
 
 
 def _stable_id(building_name: str) -> int:
