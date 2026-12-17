@@ -45,7 +45,7 @@ from poweron.core.domain.models import (
     Street,
     Subscription,
 )
-from poweron.core.domain.providers import DNIPRO, KEM, LOE, TOE, VOE
+from poweron.core.domain.providers import DNIPRO, HOE, KEM, LOE, TOE, VOE
 from poweron.core.services.alerts import Alerts
 from poweron.core.services.catalog import Catalog
 from poweron.core.services.current_outages import CurrentOutages
@@ -266,6 +266,7 @@ class Chat:
                 TOE: Catalog(repository, FakeCatalogSource()),
                 VOE: Catalog(repository, FakeVolynSource(), cache_prefix="voe:"),
                 LOE: Catalog(repository, FakeLvivSource(), cache_prefix="loe:"),
+                HOE: Catalog(repository, FakeCatalogSource(), cache_prefix="hoe:"),
                 DNIPRO: Catalog(repository, FakeDniproSource(), cache_prefix="yasno:"),
                 KEM: Catalog(
                     repository,
@@ -1438,6 +1439,10 @@ async def test_the_choice_says_what_an_address_gives(
     await chat.say("/add")
     await chat.press_button(region)
 
+    assert button_texts(chat.last_inline_markup())[:2] == [
+        [texts.BUTTON_BY_ADDRESS],
+        [texts.BUTTON_BY_QUEUE],
+    ]
     assert ("аварійні" in chat.edited_texts()[-1]) is outages
 
 

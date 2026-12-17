@@ -347,10 +347,7 @@ def probe_queues(city_id: int, max_streets: int, min_buildings: int = 5) -> int:
     found: dict[str, list[str]] = {}
     for street in streets[:: max(1, len(streets) // max_streets)][:max_streets]:
         params = {"cityId": city_id, "streetId": street["id"]}
-        status, _, body = get("/pw-accounts/building-names", params)
-        if status != 200 or not isinstance(body, dict):
-            print(f"  {street['name']}: {status}")
-            continue
+        _, _, body = get("/pw-accounts/building-names", params)
         by_queue = Counter(str(row["chergGpv"]).strip() for row in body["buildingNames"])
         for row in body["buildingNames"]:
             queue = str(row["chergGpv"]).strip()
