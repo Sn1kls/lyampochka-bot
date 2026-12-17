@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import date, datetime, timedelta
 from typing import Any
 
+import httpx
 import pytest
 import respx
 
@@ -123,3 +124,43 @@ async def test_a_group_gone_from_a_published_day_is_a_schema_error(
 
     with pytest.raises(ApiSchemaError, match="GPV1.1"):
         await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+
+TOMORROW = "1797544800"  # 2026-12-18 00:00 in Kyiv
+
+
+def with_tomorrow(groups: Any) -> dict[str, Any]:
+    data = deepcopy(MIRROR)
+    data["fact"]["data"][TOMORROW] = groups
+    return data
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "groups", [[], {"GPV1.2": {"1": "yes"}}, {"GPV1.1": {"1": "perhaps"}}], ids=str
+)
+async def test_an_empty_or_unreadable_tomorrow_does_not_hide_today(
+    client: KremMirrorClient, groups: Any
+) -> None:
+    respx.get(URL).respond(json=with_tomorrow(groups))
+
+    schedules = await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    assert [schedule.day for schedule in schedules] == [date(2026, 12, 17)]
+
+
+@respx.mock
+async def test_an_older_cached_copy_does_not_bring_an_old_schedule_back(
+    client: KremMirrorClient, clock: FakeClock
+) -> None:
+    """GitHub serves the file through caches that may be minutes behind each other."""
+    old = with_hours(h5="no") | {"lastUpdated": "2026-12-17T11:56:00Z"}
+    respx.get(URL).mock(
+        side_effect=[httpx.Response(200, json=MIRROR), httpx.Response(200, json=old)]
+    )
+
+    [first] = await client.fetch_schedules(ADDRESS, "krem:1.1")
+    await clock.sleep(300)
+    [second] = await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    assert second.slots == first.slots

@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
@@ -32,6 +33,8 @@ HOUR_CODES = {
 }
 HOURS = [str(hour) for hour in range(1, 25)]
 
+logger = logging.getLogger(__name__)
+
 
 class _Fact(BaseModel):
     data: dict[int, dict[str, dict[str, str]]]  # Unix time of Kyiv midnight → group → hour
@@ -39,8 +42,13 @@ class _Fact(BaseModel):
 
     @field_validator("data", mode="before")
     @classmethod
-    def _empty_list_is_no_days(cls, value: Any) -> Any:
-        return {} if value == [] else value
+    def _empty_lists(cls, value: Any) -> Any:
+        """PHP writes an empty map as `[]`: no days, or a day without groups."""
+        if value == []:
+            return {}
+        if isinstance(value, dict):
+            return {day: {} if groups == [] else groups for day, groups in value.items()}
+        return value
 
 
 class _Mirror(BaseModel):
@@ -70,6 +78,7 @@ class KremMirrorClient:
         self._monotonic = monotonic
         self._cache_lock = asyncio.Lock()
         self._current: tuple[float, _Fact | SourceError] | None = None
+        self._newest: _Mirror | None = None
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -79,21 +88,28 @@ class KremMirrorClient:
         fact = await self._fact()
         today = self._now().astimezone(KYIV).date()
         schedules = []
+        errors: list[ApiSchemaError] = []
         for midnight, groups in sorted(fact.data.items()):
             day = datetime.fromtimestamp(midnight, UTC).astimezone(KYIV).date()
             if not groups or day not in (today, today + timedelta(days=1)):
                 continue
-            group = f"GPV{plain_subqueue(cherg_gpv)}"
-            if (hours := groups.get(group)) is None:
-                raise ApiSchemaError(f"krem mirror: no {group} on {day}")
+            try:
+                codes = _codes(f"GPV{plain_subqueue(cherg_gpv)}", day, groups)
+            except ApiSchemaError as error:
+                # An unreadable tomorrow must not hide today; nothing usable left is an outage.
+                errors.append(error)
+                logger.error("day skipped: %s", error)
+                continue
             schedules.append(
                 DaySchedule(
                     cherg_gpv=cherg_gpv,
                     day=day,
                     created_at=_published_at(fact.update),
-                    slots=day_slots(_codes(cherg_gpv, day, hours)),
+                    slots=day_slots(codes),
                 )
             )
+        if errors and not schedules:
+            raise errors[0]
         return schedules
 
     async def _fact(self) -> _Fact:
@@ -117,6 +133,10 @@ class KremMirrorClient:
             mirror = _Mirror.model_validate(response.json())
         except ValidationError as error:
             raise ApiSchemaError.from_validation("krem mirror", error) from None
+        # GitHub's caches may answer with an older copy than the one already read.
+        if self._newest is not None and mirror.lastUpdated < self._newest.lastUpdated:
+            mirror = self._newest
+        self._newest = mirror
         if self._now() - mirror.lastUpdated > MAX_AGE:
             raise SourceUnavailable(f"krem mirror: not updated since {mirror.lastUpdated}")
         return mirror.fact
@@ -129,7 +149,9 @@ def _published_at(update: str) -> datetime:
         raise ApiSchemaError(f"krem mirror: unexpected update time {update!r}") from None
 
 
-def _codes(cherg_gpv: str, day: date, hours: dict[str, str]) -> list[str]:
+def _codes(group: str, day: date, groups: dict[str, dict[str, str]]) -> list[str]:
+    if (hours := groups.get(group)) is None:
+        raise ApiSchemaError(f"krem mirror: no {group} on {day}")
     if sorted(hours) != sorted(HOURS) or not set(hours.values()) <= HOUR_CODES.keys():
-        raise ApiSchemaError(f"krem mirror {cherg_gpv} {day}: unexpected hours {hours}")
+        raise ApiSchemaError(f"krem mirror {group} {day}: unexpected hours {hours}")
     return [code for hour in HOURS for code in HOUR_CODES[hours[hour]]]

@@ -48,7 +48,7 @@ How it is built:
 - Provider and region `krem`, shown as «Київська».
 - **The queue is picked by hand** (owner's decision): `/add` links to DTEK's site, where the user looks the queue up, and shows the 12 queues (`QUEUES_PICKED_BY_HAND` in `providers.py`). No settlement, street or house is asked. The subscription has an empty street, and the queue stands in the building's place («черга 2.1»), so a second queue is a second address and the same one is refused.
 - **Schedules** from the mirror (`adapters/krem_mirror`), one file for all groups. DTEK's hour values become half-hour codes; the possible ones (`maybe`, `mfirst`, `msecond`) become «можливе» 🟡. They are in DTEK's legend but were not seen in a daily schedule, so `has_switching` stays false: no `remind_exact` setting, and a reminder would come before the possible outage.
-- **A frozen mirror is a down source**: `lastUpdated` older than an hour raises `SourceUnavailable`, so `SCHEDULE_STALE` reaches the admin. The file itself would pass for an unchanged schedule. A group missing from a published day is an `ApiSchemaError`.
+- **A frozen mirror is a down source**: `lastUpdated` older than an hour raises `SourceUnavailable`, so `SCHEDULE_STALE` reaches the admin. The file itself would pass for an unchanged schedule. A group missing from a published day is an `ApiSchemaError`, but an unreadable tomorrow does not hide today. A copy older than the one already read (GitHub's caches) is ignored.
 
 Known limits:
 
