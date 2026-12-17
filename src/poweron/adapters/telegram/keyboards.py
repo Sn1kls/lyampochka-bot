@@ -14,7 +14,7 @@ from aiogram.types import (
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from poweron.core.domain.models import Subscription
-from poweron.core.domain.providers import plain_subqueue
+from poweron.core.domain.providers import DNIPRO, KEM, plain_subqueue
 from poweron.core.services.subscriptions import REMINDER_MINUTES
 
 from . import texts
@@ -42,6 +42,8 @@ MENU_LABELS = (
     | {texts.MENU_ADD, texts.MENU_REMOVE}
 )
 ActionName = Literal["add", "remove"]
+# Dnipropetrovsk's buttons name the operator too; Kyiv has 60 queues.
+QUEUE_COLUMNS = {DNIPRO: 3, KEM: 6}
 ACTION_LABELS: dict[ActionName, str] = {"add": texts.MENU_ADD, "remove": texts.MENU_REMOVE}
 ACTION_STYLES: dict[ActionName, ButtonStyle | None] = {"add": None, "remove": ButtonStyle.DANGER}
 RouterAction = Literal["watch", "unwatch", "powerbank", "mains"]
@@ -75,6 +77,13 @@ class DayChoice(CallbackData, prefix="day"):
 
 class Region(CallbackData, prefix="rg"):
     provider: str
+
+
+class AddBy(CallbackData, prefix="by"):
+    """By an address or by a queue; the region is here since an older message may be pressed."""
+
+    region: str
+    queue: bool
 
 
 class QueueChoice(CallbackData, prefix="q"):
@@ -204,14 +213,29 @@ def queue_keyboard(subqueues: Sequence[str], generation: int) -> InlineKeyboardM
     return builder.as_markup()
 
 
-def picked_queue_keyboard(subqueues: Sequence[str], generation: int) -> InlineKeyboardMarkup:
-    """Every queue of the region, four in a row."""
+def address_or_queue_keyboard(region: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text=texts.BUTTON_BY_ADDRESS,
+        style=ButtonStyle.PRIMARY,
+        callback_data=AddBy(region=region, queue=False),
+    )
+    builder.button(text=texts.BUTTON_BY_QUEUE, callback_data=AddBy(region=region, queue=True))
+    builder.button(text=texts.BUTTON_CANCEL, callback_data=Decision(action="add", accepted=False))
+    builder.adjust(1)
+    return builder.as_markup()
+
+
+def picked_queue_keyboard(
+    region: str, subqueues: Sequence[str], generation: int
+) -> InlineKeyboardMarkup:
+    """Every queue of the region."""
     builder = InlineKeyboardBuilder()
     for index, queue in enumerate(subqueues):
         builder.button(
             text=queue_name(queue), callback_data=QueueChoice(index=index, generation=generation)
         )
-    builder.adjust(4)
+    builder.adjust(QUEUE_COLUMNS.get(region, 4))
     cancel = InlineKeyboardBuilder()
     cancel.button(text=texts.BUTTON_CANCEL, callback_data=Decision(action="add", accepted=False))
     builder.attach(cancel)

@@ -91,17 +91,36 @@ NO_SCHEDULE_FOR_ADDRESS = (
     "Думаєш, це помилка? Натисни ✉️ внизу і напиши."
 )
 CHOOSE_QUEUES = "Твій будинок у кількох чергах: {queues}. Яку відстежувати?"
-# Kyiv oblast: no address lookup, so the queue stands where the address would.
+# The choice between the two, told by what an address gives in that region.
+ASK_ADDRESS_OR_QUEUE = (
+    "Як додати?\n\n"
+    "📍 <b>За адресою</b> – сам знайду твою чергу і скажу, якщо її змінять.\n"
+    "🔢 <b>За чергою</b> – якщо знаєш її номер. Буде лише графік."
+)
+ASK_ADDRESS_OR_QUEUE_OUTAGES = (
+    "Як додати?\n\n"
+    "📍 <b>За адресою</b> – сам знайду твою чергу, скажу, якщо її змінять, "
+    "і попереджу про аварійні та планові відключення у твоєму будинку.\n"
+    "🔢 <b>За чергою</b> – якщо знаєш її номер. Буде лише графік."
+)
+BUTTON_BY_ADDRESS = "📍 За адресою"
+BUTTON_BY_QUEUE = "🔢 За чергою"
+PICK_BUTTON = "Обери кнопкою вище 👆"
 ASK_QUEUE = (
+    "Обери свою чергу.\nНе знаєш її? Натисни «Скасувати» і додай за адресою: знайду чергу сам."
+)
+# Kyiv oblast: no address lookup, so the queue stands where the address would.
+ASK_QUEUE_NO_LOOKUP = (
     'Подивись свою чергу <a href="{url}">на сайті ДТЕК</a>: введи там адресу, і побачиш, '
     "наприклад, «Черга 2.1».\nПотім обери її тут:"
 )
-OBLAST_KYIV = "Київська область"
+CITY_KYIV = "Київ"
+OBLAST = "{region} область"
 # Saved as the building's name: after a rewording the same queue could be added twice.
 PICKED_QUEUE = "черга {queue}"
 CONFIRM_QUEUE = (
-    "<b>{address}</b>\nЯкщо ДТЕК переведе твій будинок в іншу чергу, я про це не дізнаюся: "
-    "тоді видали цю адресу й додай нову.\n\n"
+    "<b>{address}</b>\nЯкщо обленерго переведе твій будинок в іншу чергу, я про це не дізнаюся: "
+    "тоді видали цю чергу й додай нову.\n\n"
     "Зберегти як «{label}»? Хочеш іншу назву – просто напиши її."
 )
 BUTTON_QUEUE = "Черга {queue}"
@@ -114,15 +133,16 @@ CONFIRM_ADDRESS = (
     "<b>{address}</b>\n{queues}\n\nЗберегти як «{label}»? Хочеш іншу назву – просто напиши її."
 )
 ADDED = (
-    "Готово! Адресу «{label}» додано. Графік з'явиться за кілька хвилин після першої "
+    "Готово! «{label}» додано. Графік з'явиться за кілька хвилин після першої "
     f"перевірки – тоді натисни «{MENU_SCHEDULE}» внизу."
 )
 ALREADY_ADDED = (
-    "Ця адреса в тебе вже є – «{label}», тож удруге не додаю. "
+    "Це в тебе вже є – «{label}», тож удруге не додаю. "
     f"Її назва, нагадування й черги – у «{MENU_SETTINGS}»."
 )
 CANCELLED = "Гаразд, скасовано."
 DEFAULT_LABEL = "Дім"
+DEFAULT_QUEUE_LABEL = "Черга {queue}"
 LABEL_MAX_LENGTH = 40
 
 NO_SUBSCRIPTIONS = "Адрес ще немає. Додай першу 👇"
@@ -370,6 +390,9 @@ FEEDBACK_ASK = (
     "Прочитає розробник і відповість тут, у цьому чаті."
 )
 FEEDBACK_SENT = "Дякую! Передав розробнику ✉️"
+FEEDBACK_SENT_NO_ADDRESS = (
+    f"{FEEDBACK_SENT}\n\nХочеш додати адресу? Натисни кнопку нижче, і проведу по кроках."
+)
 FEEDBACK_CANCELLED = "Добре, скасовано."
 FEEDBACK_LIMIT = "Повідомлень забагато. Спробуй знову через {minutes} хв."
 FEEDBACK_UNAVAILABLE = "Зараз написати розробнику не вийде, спробуй пізніше."

@@ -152,6 +152,11 @@ class Subscription:
         return provider_of(self.subqueues[0])
 
     @property
+    def by_queue(self) -> bool:
+        """The user picked a queue, not an address: there is no street or building to ask about."""
+        return not self.street_name
+
+    @property
     def has_switching(self) -> bool:
         """Only Ternopil publishes possible (switching) outages day to day; Kyiv oblast's legend
         has them too, but none was seen, so it gets no setting for them."""
