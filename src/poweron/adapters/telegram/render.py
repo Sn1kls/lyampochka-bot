@@ -157,7 +157,7 @@ def render_list(subscriptions: Sequence[Subscription]) -> str:
 
 def _list_items(subscriptions: Sequence[Subscription]) -> list[str]:
     return [
-        (texts.LIST_ITEM if item.street_name else texts.LIST_ITEM_QUEUE).format(
+        (texts.LIST_ITEM_QUEUE if item.by_queue else texts.LIST_ITEM).format(
             label=escape(item.label),
             address=render_address(item.city_name, item.street_name, item.address.building_name),
             queues=render_queues(item.subqueues, item.tracked_subqueues),

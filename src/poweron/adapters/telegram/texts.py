@@ -142,6 +142,7 @@ ALREADY_ADDED = (
 )
 CANCELLED = "Гаразд, скасовано."
 DEFAULT_LABEL = "Дім"
+DEFAULT_QUEUE_LABEL = "Черга {queue}"
 LABEL_MAX_LENGTH = 40
 
 NO_SUBSCRIPTIONS = "Адрес ще немає. Додай першу 👇"

@@ -823,7 +823,7 @@ async def pick_region_queue(
         building=asdict(Building(callback_data.index, name, queue)),
         subqueues=[queue],
         tracked=[queue],
-        label=texts.BUTTON_QUEUE.format(queue=queue_name(queue)),
+        label=texts.DEFAULT_QUEUE_LABEL.format(queue=queue_name(queue)),
     )
     await state.set_state(AddFlow.confirm)
     await _show_confirm(callback, state)
