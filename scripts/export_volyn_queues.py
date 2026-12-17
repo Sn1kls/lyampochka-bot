@@ -13,8 +13,12 @@ so the bot can import it without holding the whole document in memory.
 """
 
 import gzip
+import http.client
 import json
 import re
+import socket
+import ssl
+import subprocess
 import sys
 import time
 import urllib.error
@@ -32,6 +36,8 @@ LATIN_LOOKALIKES = str.maketrans("ABCEHIKMOPTXaceiopx", "АВСЕНІКМОРТ�
 NOT_INCLUDED = "Не залучено"
 REQUEST_INTERVAL = 1.5
 ATTEMPTS = 3
+IP_BOUND_IF = 25  # macOS <netinet/in.h>; Python's socket module does not name it
+TUNNELS = ("utun", "ipsec", "ppp")
 
 
 class TableParser(HTMLParser):
@@ -58,14 +64,45 @@ class TableParser(HTMLParser):
             self._cell.append(data)
 
 
+def own_interface(routes: str) -> str | None:
+    """The first default route in `netstat -rn` that is not a VPN tunnel."""
+    for line in routes.splitlines():
+        fields = line.split()
+        if fields[:1] == ["default"] and len(fields) > 3 and not fields[3].startswith(TUNNELS):
+            return fields[3]
+    return None
+
+
+class DirectConnection(http.client.HTTPSConnection):
+    """Past any VPN on the Mac: the site answers 403 to a foreign exit."""
+
+    def connect(self) -> None:
+        netstat = ["/usr/sbin/netstat", "-rn", "-f", "inet"]  # launchd's PATH has no /usr/sbin
+        routes = subprocess.run(netstat, capture_output=True, text=True, check=True).stdout
+        connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if interface := own_interface(routes):
+            index = socket.if_nametoindex(interface)
+            connection.setsockopt(socket.IPPROTO_IP, IP_BOUND_IF, index)
+        connection.settimeout(self.timeout)
+        connection.connect((self.host, self.port))
+        context = ssl.create_default_context()
+        self.sock = context.wrap_socket(connection, server_hostname=self.host)
+
+
+class DirectHandler(urllib.request.HTTPSHandler):
+    def https_open(self, request: urllib.request.Request) -> http.client.HTTPResponse:
+        return self.do_open(DirectConnection, request)
+
+
 def post(url: str, fields: dict[str, str], user_agent: str) -> str:
     """A form POST, retried with a growing pause; also used by export_volyn_outages.py."""
     body = urllib.parse.urlencode(fields).encode()
     request = urllib.request.Request(url, data=body, headers={"User-Agent": user_agent})
+    opener = urllib.request.build_opener(DirectHandler)
     attempt = 1
     while True:
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with opener.open(request, timeout=120) as response:
                 return str(response.read().decode("utf-8"))
         except (urllib.error.URLError, TimeoutError) as error:
             if attempt == ATTEMPTS:

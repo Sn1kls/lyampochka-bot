@@ -494,6 +494,24 @@ async def test_any_message_outside_a_wizard_goes_to_the_developer(
     await chat.send(message_id=40, text="Не знаходжу свою вулицю")
 
     assert [copied for copied, _ in copies(chat)] == [[40]]
+    # Whoever has no address yet may have just typed it, so the answer leads to the wizard.
+    assert chat.sent_texts()[-1] == texts.FEEDBACK_SENT_NO_ADDRESS
+    await chat.press_button(texts.MENU_ADD)
+    assert chat.sent_texts()[-1] == texts.ASK_REGION
+
+
+async def test_whoever_has_an_address_or_chose_to_write_is_just_thanked(
+    repository: SqlRepository,
+) -> None:
+    chat = Chat(repository, admin_chat_id=999, feedback=Feedback(repository))
+    await chat.say("/start")
+    await chat.say(texts.MENU_FEEDBACK)
+    await chat.send(message_id=40, text="Ідея")
+    assert chat.sent_texts()[-1] == texts.FEEDBACK_SENT
+
+    await add_address(chat, "5")
+    await chat.press_button(texts.BUTTON_SAVE)
+    await chat.send(message_id=41, text="Дякую")
     assert chat.sent_texts()[-1] == texts.FEEDBACK_SENT
 
 

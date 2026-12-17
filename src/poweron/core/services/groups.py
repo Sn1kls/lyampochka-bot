@@ -34,8 +34,8 @@ class SubqueueChecker:
     async def check(self, now: datetime, should_stop: Callable[[], bool] = never_stop) -> None:
         by_building: dict[tuple[str, int, int, str], list[Subscription]] = defaultdict(list)
         for subscription in await self._repository.stale_subscriptions(now - RECHECK_AFTER):
-            if subscription.provider not in self._catalogs:
-                continue  # a queue picked by hand (Kyiv oblast): nobody to ask
+            if subscription.by_queue or subscription.provider not in self._catalogs:
+                continue
             address = subscription.address
             key = (subscription.provider, address.city_id, address.street_id, address.building_name)
             by_building[key].append(subscription)

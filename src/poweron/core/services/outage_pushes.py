@@ -63,7 +63,9 @@ class OutagePushes:
         by_street: dict[tuple[str, int, int], list[Subscription]] = defaultdict(list)
         for subscription in await self._repository.all_subscriptions():
             provider = subscription.provider
-            if subscription.notify_on_update and provider in self._sources and providers(provider):
+            if subscription.by_queue or not subscription.notify_on_update:
+                continue
+            if provider in self._sources and providers(provider):
                 address = subscription.address
                 by_street[provider, address.city_id, address.street_id].append(subscription)
         queued = 0

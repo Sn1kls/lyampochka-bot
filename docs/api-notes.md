@@ -69,7 +69,10 @@ Each line is a separate cache-miss request (unique URL) for Ternopil, vul. Sadov
   Still send `time` and `group` exactly like the site (cheap, and `time` keeps the CDN cache key per address).
 - `dataJson` contains **only** the subqueue of the address. The site looks it up by the full trimmed `chergGpv`
   (`dataJson[String(cherg).trim()]`) and drops a `#suffix` only for display (`cherg.split("#")[0]`). So keep the
-  whole trimmed value as the subqueue id; strip `#…` only when rendering. No suffix seen yet.
+  whole trimmed value as the subqueue id; strip `#…` only when rendering. Suffixes are real (2026-12-17):
+  Chortkiv has `6.1#Пд`, Terebovlia `4.2#Пд`, while the city of Ternopil has a plain `4.2`. Whether the two `4.2` share
+  a schedule is unknown. The city itself has only 1.2, 2.2, 3.2, 4.1, 4.2, 5.1 and 5.2 (60 of 300 streets sampled,
+  `scripts/probe.py queues`). So Ternopil offers no choice by queue.
 - Response is always the Hydra envelope here (even with `Accept: application/json`).
 - Not seen but plausible (PHP/API Platform backend): `"dataJson": []` for an empty map, or a subqueue entry
   without `times`. The Phase 1 pydantic models should reject or normalise these, not crash.

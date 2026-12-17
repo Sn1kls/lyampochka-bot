@@ -560,3 +560,11 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 
 - Done: the Mac exports Volyn's outages every 5 minutes instead of 15, and the worker checks Volyn and Lviv every 5. Ternopil stays at 15: it costs one request per subscribed street.
 - Why: the owner asked during a large accident in Volyn. Our own delay was up to 30 minutes on top of the site's; now up to 10. The site's stamp moves every 5 minutes, so asking more often brings nothing.
+
+## 2026-12-17: An address or just a queue
+
+- Done: after the region `/add` asks «📍 За адресою» or «🔢 За чергою» (Volyn, Lviv, Khmelnytskyi, Kyiv, Dnipropetrovsk). Kyiv oblast stays queue-only, Ternopil address-only. No migration: a queue is stored the way Kyiv oblast's already were.
+- The choice says what an address gives: the queue found and watched everywhere, outage pushes in Volyn and Lviv. A queue gives the schedule only, and the settings do not promise more.
+- A queue is called «Черга 2.1» by default, so several do not mix up.
+- Whoever writes to the bot out of the blue and has no address also gets the «➕ Додати адресу» button: a user had typed the whole address into the chat.
+- Why not Ternopil: the API ignores the queue and answers for a real address, and queues may differ only by a hidden suffix (`docs/api-notes.md`).

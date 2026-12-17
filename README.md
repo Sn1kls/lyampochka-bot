@@ -2,7 +2,7 @@
 
 During scheduled power outages in Ukraine, the question "when will the lights go out today?" comes up several times a day. The answer is on the utility's website, but you have to remember to check it, find your address, and check again when the schedule changes.
 
-Lyampochka ([@lyampochka_bot](https://t.me/lyampochka_bot)) does that for you. You give it your address once, and it:
+Lyampochka ([@lyampochka_bot](https://t.me/lyampochka_bot)) does that for you. You give it your address (or, in most regions, just your queue) once, and it:
 
 - shows the outage schedule for that address;
 - lets you know when the schedule has been updated;
