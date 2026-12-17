@@ -9,6 +9,7 @@ SITE_LVIV = ("https://poweron.loe.lviv.ua", "poweron.loe.lviv.ua")
 SITE_KHMELNYTSKYI = ("https://hoe.com.ua/page/pogodinni-vidkljuchennja", "hoe.com.ua")
 # DTEK's sites: behind a bot check that a person's browser passes; also the current outages page.
 SITE_KYIV = ("https://www.dtek-kem.com.ua/ua/shutdowns", "dtek-kem.com.ua")
+SITE_KYIV_OBLAST = ("https://www.dtek-krem.com.ua/ua/shutdowns", "dtek-krem.com.ua")
 SITE_DNEM = ("https://www.dtek-dnem.com.ua/ua/shutdowns", "dtek-dnem.com.ua")
 SITE_CEK = ("https://cek.dp.ua/index.php/cpojivaham/vidkliuchennia.html", "cek.dp.ua")
 # Each oblenergo's page of the outages happening now (Lviv: its homepage). Checked 2026-11-24.
@@ -40,13 +41,13 @@ GREETING = (
 ADD_FIRST = "Почнімо з твоєї адреси 👇"
 # Profile "about" (≤120 chars) and the empty-chat description before Start (≤512 chars).
 ABOUT = (
-    "Графіки світла: Волинь, Дніпропетровщина, Київ, Львівщина, Тернопільщина, Хмельниччина. "
-    "Сповіщу про зміни й нагадаю 💡"
+    "Графіки світла: Волинь, Дніпропетровщина, Київ і область, Львівщина, Тернопільщина, "
+    "Хмельниччина. Сповіщу про зміни 💡"
 )
 DESCRIPTION = (
     f"Привіт! Я «{BRAND}» 💡\n\n"
     "Стежу за графіками відключень світла Волиньобленерго, ДТЕК і ЦЕК на Дніпропетровщині, "
-    "ДТЕК у Києві, Львівобленерго, Тернопільобленерго та Хмельницькобленерго.\n\n"
+    "ДТЕК у Києві й області, Львівобленерго, Тернопільобленерго та Хмельницькобленерго.\n\n"
     "• Покажу графік для твоєї адреси на сьогодні й завтра\n"
     "• Напишу, щойно графік зміниться\n"
     "• Нагадаю перед вимкненням\n\n"
@@ -70,6 +71,7 @@ REGION_VOLYN = "Волинська"
 REGION_LVIV = "Львівська"
 REGION_DNIPRO = "Дніпропетровська"
 REGION_KYIV = "Київ (місто)"
+REGION_KYIV_OBLAST = "Київська"
 REGION_KHMELNYTSKYI = "Хмельницька"
 # Next to a Dnipropetrovsk queue: the two operators' groups share names («1.1»).
 OPERATOR_DNEM = "ДТЕК"
@@ -89,6 +91,19 @@ NO_SCHEDULE_FOR_ADDRESS = (
     "Думаєш, це помилка? Натисни ✉️ внизу і напиши."
 )
 CHOOSE_QUEUES = "Твій будинок у кількох чергах: {queues}. Яку відстежувати?"
+# Kyiv oblast: no address lookup, so the queue stands where the address would.
+ASK_QUEUE = (
+    'Подивись свою чергу <a href="{url}">на сайті ДТЕК</a>: введи там адресу, і побачиш, '
+    "наприклад, «Черга 2.1».\nПотім обери її тут:"
+)
+OBLAST_KYIV = "Київська область"
+# Saved as the building's name: after a rewording the same queue could be added twice.
+PICKED_QUEUE = "черга {queue}"
+CONFIRM_QUEUE = (
+    "<b>{address}</b>\nЯкщо ДТЕК переведе твій будинок в іншу чергу, я про це не дізнаюся: "
+    "тоді видали цю адресу й додай нову.\n\n"
+    "Зберегти як «{label}»? Хочеш іншу назву – просто напиши її."
+)
 BUTTON_QUEUE = "Черга {queue}"
 BUTTON_ALL_QUEUES = "Усі"
 QUEUES_ONE = "підчерга {queues}"
@@ -113,9 +128,10 @@ LABEL_MAX_LENGTH = 40
 NO_SUBSCRIPTIONS = "Адрес ще немає. Додай першу 👇"
 LIST_HEADER = "Твої адреси:"
 LIST_ITEM = "• <b>{label}</b> – {address} ({queues})"
+LIST_ITEM_QUEUE = "• <b>{label}</b> – {address}"
 CHOOSE_SUBSCRIPTION = "Яка адреса?"
 # The city goes last: a phone cuts a long button at its end.
-BUTTON_SAME_LABEL = "{label} – {street}, {building}, {city}"
+BUTTON_SAME_LABEL = "{label} – {place}"
 CHOOSE_DAY = "На коли?"
 TODAY = "Сьогодні"
 TOMORROW = "Завтра"

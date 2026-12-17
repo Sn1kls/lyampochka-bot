@@ -12,6 +12,7 @@ from poweron.adapters.db.voe_catalog import VoeCatalog
 from poweron.adapters.db.voe_outages import VoeOutages
 from poweron.adapters.healthcheck import HealthcheckPinger
 from poweron.adapters.hoe_api.client import HoeClient
+from poweron.adapters.krem_mirror.client import KremMirrorClient
 from poweron.adapters.loe_api.client import LoeClient
 from poweron.adapters.telegram.alerts import TelegramAdminAlerter
 from poweron.adapters.telegram.backup import TelegramBackupSink
@@ -30,6 +31,7 @@ from poweron.core.domain.providers import (
     HOE_CACHE_PREFIX,
     KEM,
     KEM_CACHE_PREFIX,
+    KREM,
     LOE,
     LOE_CACHE_PREFIX,
     TOE,
@@ -87,6 +89,7 @@ async def run(role: str, settings: Settings) -> None:
     voe_catalog = VoeCatalog(engine)
     loe_client = LoeClient()
     hoe_client = HoeClient()
+    krem_client = KremMirrorClient()
     bot = create_bot(settings.bot_token.get_secret_value())
     alerts = (
         None
@@ -158,6 +161,7 @@ async def run(role: str, settings: Settings) -> None:
                                     DNEM: yasno_client,
                                     CEK: yasno_client,
                                     KEM: kyiv_client,
+                                    KREM: krem_client,
                                 }
                             ),
                             alerts,
@@ -193,6 +197,7 @@ async def run(role: str, settings: Settings) -> None:
         await voe_client.aclose()
         await loe_client.aclose()
         await hoe_client.aclose()
+        await krem_client.aclose()
         await yasno_client.aclose()
         await bot.session.close()
         await engine.dispose()

@@ -1,0 +1,125 @@
+from collections.abc import AsyncIterator
+from copy import deepcopy
+from datetime import date, datetime, timedelta
+from typing import Any
+
+import pytest
+import respx
+
+from poweron.adapters.krem_mirror.client import URL, KremMirrorClient
+from poweron.core.domain.models import KYIV, Address
+from poweron.core.ports import ApiSchemaError, SourceUnavailable
+from tests.conftest import load_fixture
+from tests.fakes import FakeClock, blocks
+
+MIRROR = load_fixture("krem_mirror.json")
+TODAY = "1797458400"  # 2026-12-17 00:00 in Kyiv
+NOW = datetime(2026, 12, 17, 14, 5, tzinfo=KYIV)  # the file was written at 14:01
+ADDRESS = Address(city_id=1, street_id=0, building_name="черга 1.1")
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+async def client(clock: FakeClock) -> AsyncIterator[KremMirrorClient]:
+    mirror = KremMirrorClient(now=lambda: NOW, monotonic=clock.monotonic, sleep=clock.sleep)
+    yield mirror
+    await mirror.aclose()
+
+
+def with_hours(**hours: str) -> dict[str, Any]:
+    data = deepcopy(MIRROR)
+    data["fact"]["data"][TODAY]["GPV1.1"] |= {key.strip("h"): value for key, value in hours.items()}
+    return data
+
+
+@respx.mock
+async def test_todays_schedule_of_a_group(client: KremMirrorClient) -> None:
+    respx.get(URL).respond(json=MIRROR)
+
+    [schedule] = await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    assert (schedule.cherg_gpv, schedule.day) == ("krem:1.1", date(2026, 12, 17))
+    assert schedule.created_at == datetime(2026, 12, 17, 10, 37, tzinfo=KYIV)
+    assert blocks("".join(schedule.slots.values())) == [
+        ("00:00", "04:00"),
+        ("10:00", "18:00"),
+        ("21:00", "24:00"),
+    ]
+
+
+@respx.mock
+async def test_half_hours_and_possible_outages(client: KremMirrorClient) -> None:
+    hours = {"h1": "first", "h2": "second", "h3": "maybe", "h4": "mfirst", "h5": "msecond"}
+    respx.get(URL).respond(json=with_hours(**hours))
+
+    [schedule] = await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    assert list(schedule.slots.values())[:10] == [
+        *("1", "0"),  # off for the first half hour
+        *("0", "1"),
+        *("10", "10"),  # possible
+        *("10", "0"),
+        *("0", "10"),
+    ]
+
+
+@respx.mock
+async def test_a_frozen_mirror_is_a_down_source(client: KremMirrorClient) -> None:
+    """Its file would otherwise pass for a schedule nobody changed."""
+    frozen = MIRROR | {"lastUpdated": (NOW - timedelta(minutes=61)).isoformat()}
+    route = respx.get(URL).respond(json=frozen)
+
+    for queue in ("krem:1.1", "krem:1.2"):
+        with pytest.raises(SourceUnavailable, match="not updated since"):
+            await client.fetch_schedules(ADDRESS, queue)
+
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_a_day_not_published_yet_is_no_schedule(client: KremMirrorClient) -> None:
+    respx.get(URL).respond(json=MIRROR | {"fact": {"data": [], "update": "16.12.2026 20:07"}})
+
+    assert await client.fetch_schedules(ADDRESS, "krem:1.1") == []
+
+
+@respx.mock
+@pytest.mark.parametrize("hours", [{"h1": "perhaps"}, {"h25": "yes"}])
+async def test_an_unknown_hour_is_a_schema_error(
+    client: KremMirrorClient, hours: dict[str, str]
+) -> None:
+    respx.get(URL).respond(json=with_hours(**hours))
+
+    with pytest.raises(ApiSchemaError):
+        await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+
+@respx.mock
+async def test_every_group_comes_from_one_request(client: KremMirrorClient) -> None:
+    route = respx.get(URL).respond(json=MIRROR)
+
+    found = [
+        await client.fetch_schedules(ADDRESS, f"krem:{group}.{half}")
+        for group in range(1, 7)
+        for half in (1, 2)
+    ]
+
+    assert all(len(schedules) == 1 for schedules in found)
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_a_group_gone_from_a_published_day_is_a_schema_error(
+    client: KremMirrorClient,
+) -> None:
+    """An empty answer would look like a schedule not published yet, and nobody would know."""
+    data = deepcopy(MIRROR)
+    del data["fact"]["data"][TODAY]["GPV1.1"]
+    respx.get(URL).respond(json=data)
+
+    with pytest.raises(ApiSchemaError, match="GPV1.1"):
+        await client.fetch_schedules(ADDRESS, "krem:1.1")

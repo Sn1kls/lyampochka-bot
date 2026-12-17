@@ -22,6 +22,7 @@ from poweron.core.domain.providers import (
     DNIPRO,
     HOE,
     KEM,
+    KREM,
     LOE,
     TOE,
     VOE,
@@ -47,6 +48,7 @@ REGIONS = {
     VOE: texts.REGION_VOLYN,
     DNIPRO: texts.REGION_DNIPRO,
     KEM: texts.REGION_KYIV,
+    KREM: texts.REGION_KYIV_OBLAST,
     LOE: texts.REGION_LVIV,
     TOE: texts.REGION_TERNOPIL,
     HOE: texts.REGION_KHMELNYTSKYI,
@@ -67,6 +69,7 @@ def _site(provider: str) -> tuple[str, str]:
         LOE: texts.SITE_LVIV,
         HOE: texts.SITE_KHMELNYTSKYI,
         KEM: texts.SITE_KYIV,
+        KREM: texts.SITE_KYIV_OBLAST,
         DNEM: texts.SITE_DNEM,
         CEK: texts.SITE_CEK,
     }[provider]
@@ -80,6 +83,7 @@ def outages_url(provider: str) -> str:
         LOE: texts.SITE_LVIV[0],
         HOE: texts.OUTAGES_KHMELNYTSKYI,
         KEM: texts.SITE_KYIV[0],
+        KREM: texts.SITE_KYIV_OBLAST[0],
         DNEM: texts.SITE_DNEM[0],
         CEK: texts.OUTAGES_CEK,
     }[provider]
@@ -107,7 +111,8 @@ def subqueue_label(cherg_gpv: str) -> str:
 
 
 def render_address(city_name: str, street_name: str, building_name: str) -> str:
-    return escape(f"{city_name}, {street_name}, {building_name}")
+    """A queue picked by hand has no street: the building's place holds the queue."""
+    return escape(", ".join(filter(None, (city_name, street_name, building_name))))
 
 
 def render_queues(subqueues: Sequence[str], tracked: Sequence[str]) -> str:
@@ -125,13 +130,17 @@ def render_queues(subqueues: Sequence[str], tracked: Sequence[str]) -> str:
     return texts.QUEUES_MANY.format(queues=joined)
 
 
+def render_ask_queue(provider: str) -> str:
+    return texts.ASK_QUEUE.format(url=_site(provider)[0])
+
+
 def render_list(subscriptions: Sequence[Subscription]) -> str:
     return "\n".join([texts.LIST_HEADER, *_list_items(subscriptions)])
 
 
 def _list_items(subscriptions: Sequence[Subscription]) -> list[str]:
     return [
-        texts.LIST_ITEM.format(
+        (texts.LIST_ITEM if item.street_name else texts.LIST_ITEM_QUEUE).format(
             label=escape(item.label),
             address=render_address(item.city_name, item.street_name, item.address.building_name),
             queues=render_queues(item.subqueues, item.tracked_subqueues),
@@ -157,7 +166,7 @@ def render_confirm(
     label: str,
 ) -> str:
     queues = render_queues(subqueues, tracked)
-    return texts.CONFIRM_ADDRESS.format(
+    return (texts.CONFIRM_ADDRESS if street_name else texts.CONFIRM_QUEUE).format(
         address=render_address(city_name, street_name, building_name),
         queues=queues[0].upper() + queues[1:],
         label=escape(label),

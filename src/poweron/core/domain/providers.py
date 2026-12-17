@@ -10,7 +10,8 @@ TOE = "toe"
 VOE = "voe"
 LOE = "loe"
 HOE = "hoe"
-KEM = "kem"  # Kyiv city; the oblast has another operator
+KEM = "kem"  # Kyiv city
+KREM = "krem"  # Kyiv oblast
 # Dnipropetrovsk oblast has two operators whose group names collide, so each is a provider.
 DNEM = "dnem"
 CEK = "cek"
@@ -53,3 +54,11 @@ def plain_subqueue(cherg_gpv: str) -> str:
 
 def scoped_subqueue(provider: str, plain: str) -> str:
     return plain if provider == TOE else f"{provider}:{plain}"
+
+
+# Regions with no address lookup: the user looks the queue up on the operator's site.
+QUEUES_PICKED_BY_HAND = {
+    KREM: tuple(
+        scoped_subqueue(KREM, f"{group}.{half}") for group in range(1, 7) for half in (1, 2)
+    )
+}

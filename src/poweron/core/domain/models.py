@@ -149,7 +149,8 @@ class Subscription:
 
     @property
     def has_switching(self) -> bool:
-        """Only Ternopil publishes possible (switching) outages."""
+        """Only Ternopil publishes possible (switching) outages day to day; Kyiv oblast's legend
+        has them too, but none was seen, so it gets no setting for them."""
         return self.provider == TOE
 
     @property

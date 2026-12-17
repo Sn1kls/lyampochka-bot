@@ -34,6 +34,8 @@ class SubqueueChecker:
     async def check(self, now: datetime, should_stop: Callable[[], bool] = never_stop) -> None:
         by_building: dict[tuple[str, int, int, str], list[Subscription]] = defaultdict(list)
         for subscription in await self._repository.stale_subscriptions(now - RECHECK_AFTER):
+            if subscription.provider not in self._catalogs:
+                continue  # a queue picked by hand (Kyiv oblast): nobody to ask
             address = subscription.address
             key = (subscription.provider, address.city_id, address.street_id, address.building_name)
             by_building[key].append(subscription)
@@ -41,11 +43,10 @@ class SubqueueChecker:
         for (provider, city_id, street_id, building_name), subscribers in by_building.items():
             if should_stop():
                 break
-            catalog = self._catalogs.get(provider)
-            if catalog is None:
-                continue
             try:
-                found = await catalog.building_subqueues(city_id, street_id, building_name)
+                found = await self._catalogs[provider].building_subqueues(
+                    city_id, street_id, building_name
+                )
             except SourceError as error:
                 logger.warning("subqueue re-check failed for a building: %s", error)
                 await report_source_error(self._alerts, error, now, AlertKind.SIDE_API_DOWN)

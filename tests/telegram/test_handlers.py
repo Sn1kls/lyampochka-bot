@@ -319,14 +319,18 @@ class Chat:
         )
         await self.dispatcher.feed_update(self.bot, update)
 
-    async def press_button(self, text: str) -> None:
-        """Presses the inline button with this text on the last message that had buttons."""
-        markup = [
+    def last_inline_markup(self) -> InlineKeyboardMarkup:
+        """Of the last message, sent or edited, that had buttons."""
+        return [
             call.reply_markup
             for call in self.session.calls
             if isinstance(call, SendMessage | EditMessageText)
             and isinstance(call.reply_markup, InlineKeyboardMarkup)
         ][-1]
+
+    async def press_button(self, text: str) -> None:
+        """Presses the inline button with this text on the last message that had buttons."""
+        markup = self.last_inline_markup()
         [button] = [b for row in markup.inline_keyboard for b in row if b.text == text]
         message = {"message_id": 1, "date": 0, "chat": CHAT, "text": "x"}
         callback = {
@@ -1308,4 +1312,52 @@ async def test_a_searched_street_with_namesakes_is_never_picked_for_the_user(
     assert sorted(button_texts(chat.last_reply_markup())[:2]) == [
         ["бул. Шевченка Тараса"],
         ["просп. Тараса Шевченка"],
+    ]
+
+
+async def open_oblast_queues(chat: Chat) -> None:
+    await chat.say("/start")
+    await chat.say("/add")
+    await chat.press_button("Київська")
+
+
+async def test_the_kyiv_oblast_queue_is_picked_by_hand(chat: Chat) -> None:
+    await open_oblast_queues(chat)
+
+    assert "https://www.dtek-krem.com.ua/ua/shutdowns" in chat.edited_texts()[-1]
+    assert button_texts(chat.last_inline_markup()) == [
+        ["1.1", "1.2", "2.1", "2.2"],
+        ["3.1", "3.2", "4.1", "4.2"],
+        ["5.1", "5.2", "6.1", "6.2"],
+        ["Скасувати"],
+    ]
+
+    await chat.press_button("2.1")
+    assert "<b>Київська область, черга 2.1</b>" in chat.edited_texts()[-1]
+    await chat.say("Друзі")
+    await chat.press_button(texts.BUTTON_SAVE)
+
+    [friends] = await chat.subscriptions.of_user(1)
+    assert (friends.label, friends.subqueues, friends.tracked_subqueues) == (
+        "Друзі",
+        ("krem:2.1",),
+        ("krem:2.1",),
+    )
+    await chat.say("/list")
+    assert "• <b>Друзі</b> – Київська область, черга 2.1" in chat.sent_texts()[-1].splitlines()
+
+
+async def test_the_same_oblast_queue_is_not_added_twice_but_another_one_is(chat: Chat) -> None:
+    for queue in ("2.1", "2.1", "3.2"):
+        await open_oblast_queues(chat)
+        await chat.press_button(queue)
+        await chat.press_button(texts.BUTTON_SAVE)
+
+    homes = await chat.subscriptions.of_user(1)
+    assert [home.subqueues for home in homes] == [("krem:2.1",), ("krem:3.2",)]
+    # Both are called «Дім», so the buttons tell the queues apart.
+    await chat.say("/remove")
+    assert button_texts(chat.last_reply_markup())[:2] == [
+        ["Дім – черга 2.1, Київська область"],
+        ["Дім – черга 3.2, Київська область"],
     ]
