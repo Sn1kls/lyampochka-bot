@@ -42,12 +42,17 @@ from poweron.core.services.current_outages import CurrentOutages
 from poweron.core.services.feedback import Feedback
 from poweron.core.services.schedules import Schedules
 from poweron.core.services.status import Status
-from poweron.core.services.subscriptions import LastTrackedQueue, Subscriptions
+from poweron.core.services.subscriptions import (
+    AddressAlreadyAdded,
+    LastTrackedQueue,
+    Subscriptions,
+)
 
 from . import keyboards, texts
 from .middleware import KnownUser, alert
 from .notifier import message_ref
 from .render import (
+    render_address,
     render_confirm,
     render_current_outage,
     render_day,
@@ -542,7 +547,14 @@ async def choose_subscription(
     elif callback_data.action == "remove":
         await _respond(
             callback,
-            texts.REMOVE_CONFIRM.format(label=escape(subscription.label)),
+            texts.REMOVE_CONFIRM.format(
+                label=escape(subscription.label),
+                address=render_address(
+                    subscription.city_name,
+                    subscription.street_name,
+                    subscription.address.building_name,
+                ),
+            ),
             keyboards.remove_confirm_keyboard(subscription.id),
         )
     elif callback_data.action == "remove_confirmed":
@@ -1041,19 +1053,21 @@ async def save(
 ) -> None:
     data = await state.get_data()
     await _reset(state)
-    await subscriptions.add(
-        user_id,
-        data["label"],
-        City(**data["city"]),
-        Street(**data["street"]),
-        Building(**data["building"]),
-        data["subqueues"],
-        data["tracked"],
-        _now(),
-    )
-    await _finish(
-        callback, texts.ADDED.format(label=escape(data["label"])), keyboards.menu_keyboard()
-    )
+    try:
+        added = await subscriptions.add(
+            user_id,
+            data["label"],
+            City(**data["city"]),
+            Street(**data["street"]),
+            Building(**data["building"]),
+            data["subqueues"],
+            data["tracked"],
+            _now(),
+        )
+        text = texts.ADDED.format(label=escape(added.label))
+    except AddressAlreadyAdded as error:
+        text = texts.ALREADY_ADDED.format(label=escape(error.existing.label))
+    await _finish(callback, text, keyboards.menu_keyboard())
 
 
 @router.callback_query()

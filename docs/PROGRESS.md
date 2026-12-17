@@ -514,3 +514,10 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 
 - The gap above was noticed only through a user's message: the bot hides a snapshot older than an hour without a word.
 - Done: `VoeOutagesAge` checks the snapshot every 5 minutes and tells the admin once per gap, quiet 22:00–08:00. The job's log has 20 gaps over an hour in 20 days, so about one alert a day on average.
+
+## 2026-12-17: The same address saved twice
+
+- A user's feedback showed three addresses named «Дім», two of them the same building. Nothing stopped a second `/add` of a building, and the address buttons and the removal question showed only the name, so the copies could not be told apart.
+- Fix: `Subscriptions.add` raises `AddressAlreadyAdded` for a building the user already has (same region, city, street and building), and the bot names the saved one. Buttons of addresses that share a name add the street, building and city; the removal question always shows the full address.
+- Duplicates saved earlier stay: users remove them themselves. Two buttons of such exact copies still read the same, and either one is safe to remove.
+- Known limit: a Dnipropetrovsk street id is made of both operators' ids, so a street that one operator's cut-off answer missed gets another id, and its building can still be added twice. Comparing street names instead would refuse a real second street of the same name.
