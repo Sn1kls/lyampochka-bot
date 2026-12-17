@@ -20,10 +20,10 @@ from poweron.adapters.telegram.keyboards import (
     settings_keyboard,
 )
 from poweron.adapters.telegram.render import outages_url
-from poweron.core.domain.providers import CEK, DNEM, HOE, LOE, TOE, VOE
+from poweron.core.domain.providers import CEK, DNEM, HOE, KEM, KREM, LOE, TOE, VOE
 from tests.telegram.test_render import SUBSCRIPTION
 
-PROVIDERS = (TOE, VOE, LOE, HOE, DNEM, CEK)
+PROVIDERS = (TOE, VOE, LOE, HOE, KEM, KREM, DNEM, CEK)
 LABELS = [f"Item {number}" for number in range(20)]
 
 
@@ -165,6 +165,8 @@ def test_the_schedule_is_the_highlighted_menu_button() -> None:
         ),
         (LOE, "https://poweron.loe.lviv.ua"),
         (DNEM, "https://www.dtek-dnem.com.ua/ua/shutdowns"),
+        (KEM, "https://www.dtek-kem.com.ua/ua/shutdowns"),
+        (KREM, "https://www.dtek-krem.com.ua/ua/shutdowns"),
         (CEK, "https://cek.dp.ua/index.php/cpojivaham/vidkliuchennia/2-uncategorised/961-gav.html"),
     ],
 )
@@ -191,6 +193,8 @@ def test_regions_are_offered_in_alphabetical_order() -> None:
     assert texts_of(region_keyboard())[:-1] == [
         ["Волинська"],
         ["Дніпропетровська"],
+        ["Київ (місто)"],
+        ["Київська"],
         ["Львівська"],
         ["Тернопільська"],
         ["Хмельницька"],

@@ -4,7 +4,7 @@ The current shape of the code, for an agent starting a session. Rules live in `C
 
 ## What it does
 
-Users add an address. Each address maps to one or more **subqueues** (`4.1`). The worker polls each subqueue's schedule, stores a new **version** when it changes, and queues pushes and reminders in the **outbox**. The Telegram notifier sends them. Regions: Ternopil (`toe`), Volyn (`voe`), Lviv (`loe`), Dnipropetrovsk (two operators, `dnem` and `cek`, behind one region `dnipro`), Khmelnytskyi (`hoe`).
+Users add an address. Each address maps to one or more **subqueues** (`4.1`). The worker polls each subqueue's schedule, stores a new **version** when it changes, and queues pushes and reminders in the **outbox**. The Telegram notifier sends them. Regions: Ternopil (`toe`), Volyn (`voe`), Lviv (`loe`), Dnipropetrovsk (two operators, `dnem` and `cek`, behind one region `dnipro`), Kyiv city (`kem`), Kyiv oblast (`krem`), Khmelnytskyi (`hoe`).
 
 ## Flow
 
@@ -30,9 +30,10 @@ oblenergo ──fetch──▶ Polling ──version + outbox rows (one transact
 | `adapters/toe_api/` | Ternopil JSON API: schedules, catalogue, planned works, emergency outages, a circuit breaker per endpoint |
 | `adapters/voe_api/` | Volyn: archive PNGs decoded from pixels (`image.py`) |
 | `adapters/loe_api/` | Lviv: schedule text per group (`schedule.py`) and the catalogue, both live from the oblenergo's APIs |
-| `adapters/yasno_api/` | Dnipropetrovsk: both operators' schedules and the search-only catalogue from YASNO's JSON API (`client.py`) |
+| `adapters/yasno_api/` | Dnipropetrovsk (two operators) and Kyiv city: schedules and the search-only catalogue from YASNO's JSON API (`client.py`); one `YasnoClient` per `YasnoRegion`, one shared `PacedHttp` |
+| `adapters/krem_mirror/` | Kyiv oblast: schedules from a public GitHub mirror of DTEK's site; a file over an hour old counts as a down source. No catalogue |
 | `adapters/hoe_api/` | Khmelnytskyi: schedules read from the oblenergo's daily prose posts (`schedule.py`), the site's «Перевірити чергу» lookup (`client.py`) |
-| `adapters/paced_http.py` | shared by `voe_api`, `loe_api`, `yasno_api` and `hoe_api`: requests at most once a second (a form POST too), with retries |
+| `adapters/paced_http.py` | shared by `voe_api`, `loe_api`, `yasno_api`, `krem_mirror` and `hoe_api`: requests at most once a second (a form POST too), with retries |
 | `adapters/db/` | `tables.py`, `repository.py` (`SqlRepository`), `voe_catalog.py` (Volyn `CatalogSource` over the imported table), `voe_outages.py` (Volyn outages snapshot from the Mac), Alembic `migrations/` |
 | `adapters/telegram/` | `handlers.py` (commands, FSM for the `/add` wizard, rename and feedback), `render.py` (payload → HTML), `keyboards.py`, `texts.py` (all Ukrainian), `notifier.py` |
 | `router_status.py` | CLI that prints the owner's `RouterPower` as JSON; `scripts/router_hook.py` on the Mac calls it over ssh and warns Claude Code agents |
@@ -59,7 +60,7 @@ Import-linter (`pyproject.toml`) enforces it: `core` sees only stdlib and pydant
 
 ## Adding a region
 
-Worked examples: Volyn (`docs/volyn-notes.md`; imported catalogue, image schedules), Lviv (`docs/lviv-notes.md`; everything live, the closest to a plain new region), Dnipropetrovsk (`docs/dnipro-notes.md`; two operators in one region, a search-only catalogue) and Khmelnytskyi (`docs/khmelnytskyi-notes.md`; schedules parsed from prose, settlements and streets searched, houses listed).
+Worked examples: Volyn (`docs/volyn-notes.md`; imported catalogue, image schedules), Lviv (`docs/lviv-notes.md`; everything live, the closest to a plain new region), Dnipropetrovsk (`docs/dnipro-notes.md`; two operators in one region, a search-only catalogue), Kyiv city (`docs/kyiv-notes.md`; a region that is one city, `Catalog.only_city`, so `/add` does not ask for it), Kyiv oblast (the same notes; no address lookup, so the queue is picked by hand: `QUEUES_PICKED_BY_HAND`, an empty `street_name`, no `Catalog` and no `SubqueueChecker` entry) and Khmelnytskyi (`docs/khmelnytskyi-notes.md`; schedules parsed from prose, settlements and streets searched, houses listed).
 
 1. **Research first**: `docs/<region>-notes.md` and a stdlib probe `scripts/probe_<region>.py` (1 request/s, public street names only), with fixtures under `tests/fixtures/`. Find the schedule source, the address → queue source, and whether **the production server** gets an answer (`curl` over ssh). energy.volyn.ua challenges the server with Cloudflare; we never get around such a challenge.
 2. `core/domain/providers.py`: a region constant.
@@ -67,4 +68,4 @@ Worked examples: Volyn (`docs/volyn-notes.md`; imported catalogue, image schedul
 4. A `CatalogSource`: either the region's API (like toe) or an imported table (like Volyn: table + migration, `adapters/db/<region>_catalog.py`, an import CLI, a staleness alert like `VoeCatalogAge`, its own `cache_prefix`). A source that can only search (like YASNO) is a `SearchCatalogSource`: `/add` then asks for the house number as text. One that searches settlements and streets but lists a street's houses (like hoe) is a `StreetSearchCatalogSource`: `/add` shows the houses as buttons, as for a listed catalogue.
 5. `__main__.py`: add the region to `Catalog` (bot, keyed by region), `SchedulesByProvider` and `SubqueueChecker` (worker, keyed by provider).
 6. Telegram: `REGIONS`, `_site` and `outages_url` (the page of current outages behind the «⚡ Немає світла? Аварійні» button) in `render.py`, plus `REGION_*`, `SITE_*` and `OUTAGES_*` (when that page is not the site itself) in `texts.py`. The region button and the rest of `/add` then work.
-7. Per-region features to decide: `Subscription.has_switching` (Ternopil only, it gates `remind_exact`), planned works (Ternopil only, `PlannedWorks`), the current-outage line in «Що далі» and today's «Графік» (`CurrentOutages`: Ternopil from the API, Volyn from the Mac's snapshot, Dnipropetrovsk only «графік не діє» during the operator's emergency shutdowns), and `/status`.
+7. Per-region features to decide: `Subscription.has_switching` (Ternopil only, it gates `remind_exact`), planned works (Ternopil only, `PlannedWorks`), the current-outage line in «Що далі» and today's «Графік» (`CurrentOutages`: Ternopil from the API, Volyn from the Mac's snapshot, Dnipropetrovsk and Kyiv only «графік не діє» during the operator's emergency shutdowns), and `/status`.

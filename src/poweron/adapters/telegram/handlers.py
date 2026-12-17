@@ -35,7 +35,7 @@ from poweron.core.domain.models import (
     Street,
     Subscription,
 )
-from poweron.core.domain.providers import TOE, plain_subqueue
+from poweron.core.domain.providers import QUEUES_PICKED_BY_HAND, TOE, plain_subqueue
 from poweron.core.ports import SourceError
 from poweron.core.services.catalog import Catalog, find_by_name
 from poweron.core.services.current_outages import CurrentOutages
@@ -52,7 +52,9 @@ from . import keyboards, texts
 from .middleware import KnownUser, alert
 from .notifier import message_ref
 from .render import (
+    queue_name,
     render_address,
+    render_ask_queue,
     render_confirm,
     render_current_outage,
     render_day,
@@ -90,6 +92,7 @@ class RenameFlow(StatesGroup):
 
 class AddFlow(StatesGroup):
     region = State()
+    region_queue = State()  # instead of the address, where there is no lookup
     city = State()
     street = State()
     building = State()
@@ -738,12 +741,55 @@ async def pick_region(
     state: FSMContext,
     catalogs: Mapping[str, Catalog],
 ) -> None:
+    if (queues := QUEUES_PICKED_BY_HAND.get(callback_data.provider)) is not None:
+        await _ask_queue(callback, state, callback_data.provider, queues)
+        return
     if callback_data.provider not in catalogs:
         await alert(callback, texts.STALE_BUTTON)
         return
     await state.update_data(provider=callback_data.provider)
+    if (city := catalogs[callback_data.provider].only_city) is not None:
+        await _choose_city(callback, state, asdict(city))
+        return
     await state.set_state(AddFlow.city)
     await _respond(callback, texts.ASK_CITY)
+
+
+async def _ask_queue(
+    callback: CallbackQuery, state: FSMContext, provider: str, queues: Sequence[str]
+) -> None:
+    generation = (await state.get_data()).get("generation", 0) + 1
+    await state.update_data(all_queues=queues, generation=generation)
+    await state.set_state(AddFlow.region_queue)
+    await _respond(
+        callback,
+        render_ask_queue(provider),
+        keyboards.picked_queue_keyboard(queues, generation),
+    )
+
+
+@router.callback_query(AddFlow.region_queue, keyboards.QueueChoice.filter())
+async def pick_region_queue(
+    callback: CallbackQuery, callback_data: keyboards.QueueChoice, state: FSMContext
+) -> None:
+    data = await _current_data(callback, callback_data, state)
+    if data is None:
+        return
+    if not 0 <= callback_data.index < len(data["all_queues"]):
+        await alert(callback, texts.STALE_BUTTON)
+        return
+    queue = data["all_queues"][callback_data.index]
+    name = texts.PICKED_QUEUE.format(queue=queue_name(queue))
+    await state.update_data(
+        city=asdict(City(1, texts.OBLAST_KYIV, None)),
+        street=asdict(Street(0, "")),
+        building=asdict(Building(callback_data.index, name, queue)),
+        subqueues=[queue],
+        tracked=[queue],
+        label=texts.DEFAULT_LABEL,
+    )
+    await state.set_state(AddFlow.confirm)
+    await _show_confirm(callback, state)
 
 
 async def _catalog(state: FSMContext, catalogs: Mapping[str, Catalog]) -> Catalog:
@@ -878,7 +924,10 @@ async def search_street(
     city = (await state.get_data())["city"]
     streets = await catalog.find_streets(city["id"], message.text or "", _now())
     exact = find_by_name(streets, message.text or "")
-    if exact is not None:
+    # A searched catalogue has namesakes told apart only by type, district or word order, and
+    # its answer may be cut off, so the user picks.
+    ambiguous = catalog.asks_building_number and len(streets) > 1
+    if exact is not None and not ambiguous:
         await _choose_street(message, state, catalog, city, asdict(exact))
     elif streets:
         await _offer(message, state, "street", streets, texts.CHOOSE_STREET)
@@ -1080,6 +1129,7 @@ def _queue_of(subscription: Subscription, plain: str) -> str | None:
     return next((queue for queue in subscription.subqueues if plain_subqueue(queue) == plain), None)
 
 
+@router.message(AddFlow.region_queue, F.text)
 @router.message(AddFlow.queues, F.text)
 async def queue_typed(message: Message) -> None:
     await message.answer(texts.PICK_QUEUE_BUTTON)

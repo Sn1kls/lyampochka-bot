@@ -10,13 +10,16 @@ TOE = "toe"
 VOE = "voe"
 LOE = "loe"
 HOE = "hoe"
+KEM = "kem"  # Kyiv city
+KREM = "krem"  # Kyiv oblast
 # Dnipropetrovsk oblast has two operators whose group names collide, so each is a provider.
 DNEM = "dnem"
 CEK = "cek"
 # The region button and catalogue shared by both Dnipropetrovsk operators.
 DNIPRO = "dnipro"
-# catalog_cache keys of YASNO's merged city list.
+# catalog_cache keys of YASNO's merged city list (Dnipropetrovsk).
 YASNO_CACHE_PREFIX = "yasno:"
+KEM_CACHE_PREFIX = "kem:"
 LOE_CACHE_PREFIX = "loe:"
 # catalog_cache keys of the Khmelnytskyi houses lists (settlements and streets are searched).
 HOE_CACHE_PREFIX = "hoe:"
@@ -51,3 +54,11 @@ def plain_subqueue(cherg_gpv: str) -> str:
 
 def scoped_subqueue(provider: str, plain: str) -> str:
     return plain if provider == TOE else f"{provider}:{plain}"
+
+
+# Regions with no address lookup: the user looks the queue up on the operator's site.
+QUEUES_PICKED_BY_HAND = {
+    KREM: tuple(
+        scoped_subqueue(KREM, f"{group}.{half}") for group in range(1, 7) for half in (1, 2)
+    )
+}
