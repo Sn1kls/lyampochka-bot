@@ -7,6 +7,7 @@ import respx
 
 from poweron.adapters.yasno_api.client import KYIV_REGION, PAIR_BASE, YasnoClient
 from poweron.core.domain.models import KYIV, Address
+from poweron.core.domain.schedule import SUSPENDED_DAY
 from poweron.core.ports import ApiSchemaError, SourceUnavailable
 from tests.conftest import load_fixture
 from tests.fakes import FakeClock, blocks
@@ -83,13 +84,6 @@ async def test_an_unknown_group_has_no_schedule(client: YasnoClient) -> None:
 def with_today(**today: object) -> dict[str, object]:
     group = DNEM_SCHEDULE["17.1"]
     return {"17.1": group | {"today": group["today"] | today}}
-
-
-@respx.mock
-async def test_emergency_shutdowns_keep_the_last_schedule(client: YasnoClient) -> None:
-    respx.get(DNEM_URL).respond(json=with_today(status="EmergencyShutdowns", slots=[]))
-
-    assert await client.fetch_schedules(ADDRESS, "dnem:17.1") == []
 
 
 @pytest.mark.parametrize(
@@ -274,18 +268,12 @@ async def test_a_house_gone_from_the_lists_has_no_queue(client: YasnoClient) -> 
 
 
 @respx.mock
-async def test_emergency_shutdowns_today_suspend_the_schedule(client: YasnoClient) -> None:
+async def test_emergency_shutdowns_are_a_suspended_day(client: YasnoClient) -> None:
     respx.get(DNEM_URL).respond(json=with_today(status="EmergencyShutdowns", slots=[]))
 
-    assert await client.suspended("dnem:17.1")
-    assert not await client.suspended("dnem:1.1")  # not in the answer
+    schedules = await client.fetch_schedules(ADDRESS, "dnem:17.1")
 
-
-@respx.mock
-async def test_a_schedule_that_applies_is_not_suspended(client: YasnoClient) -> None:
-    respx.get(DNEM_URL).respond(json=DNEM_SCHEDULE)
-
-    assert not await client.suspended("dnem:17.1")
+    assert (schedules[0].day, schedules[0].slots) == (NOW.date(), SUSPENDED_DAY)
 
 
 @respx.mock

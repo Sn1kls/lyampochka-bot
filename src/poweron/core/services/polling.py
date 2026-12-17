@@ -4,9 +4,11 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from poweron.core.domain.diff import ScheduleChange, data_hash, schedule_change
 from poweron.core.domain.models import (
+    KYIV,
     Address,
     AlertKind,
     DaySchedule,
@@ -16,6 +18,7 @@ from poweron.core.domain.models import (
     Subscription,
 )
 from poweron.core.domain.providers import provider_of
+from poweron.core.domain.schedule import SUSPENDED_DAY
 from poweron.core.ports import Repository, ScheduleSource, SourceError
 from poweron.core.services.alerts import Alerts, report_source_error
 from poweron.core.services.reminders import reminder_key
@@ -181,8 +184,7 @@ class Polling:
         recipients = [
             subscription
             for subscription in subscribers
-            if subscription.notify_on_update
-            and cherg_gpv in subscription.tracked_subqueues
+            if cherg_gpv in subscription.tracked_subqueues
             and previous_poll is not None
             and subscription.created_at <= previous_poll
         ]
@@ -202,18 +204,12 @@ class Polling:
     ) -> tuple[bool, int]:
         digest = data_hash(schedule.slots)
         previous = await self._repository.latest_version(schedule.cherg_gpv, schedule.day)
-        messages = []
-        if recipients and (previous is None or previous.data_hash != digest):
-            change = schedule_change(
-                schedule.cherg_gpv,
-                schedule.day,
-                None if previous is None else previous.slots,
-                schedule.slots,
-            )
-            if change is not None:
-                base = "new" if previous is None else previous.fetched_at.isoformat()
-                stale = await self._stale_reminders(change, recipients, now)
-                messages = _messages(change, recipients, f"{base}:{digest}", stale, address_counts)
+        is_new = previous is None or previous.data_hash != digest
+        messages = (
+            await self._news(schedule, previous, digest, recipients, address_counts, now)
+            if is_new and recipients
+            else []
+        )
         version = ScheduleVersion(
             cherg_gpv=schedule.cherg_gpv,
             day=schedule.day,
@@ -223,7 +219,62 @@ class Polling:
             fetched_at=now,
         )
         await self._repository.save_version(version, messages)
-        return previous is None or previous.data_hash != digest, len(messages)
+        return is_new, len(messages)
+
+    async def _news(
+        self,
+        schedule: DaySchedule,
+        previous: ScheduleVersion | None,
+        digest: str,
+        recipients: list[Subscription],
+        address_counts: Mapping[int, int],
+        now: datetime,
+    ) -> list[OutboxMessage]:
+        transition = f"{'new' if previous is None else previous.fetched_at.isoformat()}:{digest}"
+        if schedule.slots == SUSPENDED_DAY:
+            # A new day of the same shutdowns is not worth a push at midnight.
+            today = now.astimezone(KYIV).date()
+            if (
+                previous is None
+                and schedule.day == today
+                and await self._suspended_the_day_before(schedule)
+            ):
+                return []
+            return _messages(
+                MessageKind.SCHEDULE_SUSPENDED,
+                {"cherg_gpv": schedule.cherg_gpv, "day": schedule.day.isoformat()},
+                [each for each in recipients if each.notify_on_update or _has_reminders(each)],
+                transition,
+                address_counts,
+            )
+        resumed = previous is not None and previous.slots == SUSPENDED_DAY
+        recipients = [
+            each
+            for each in recipients
+            if each.notify_on_update or (resumed and _has_reminders(each))
+        ]
+        change = schedule_change(
+            schedule.cherg_gpv,
+            schedule.day,
+            None if previous is None or resumed else previous.slots,
+            schedule.slots,
+        )
+        if change is None:
+            return []
+        return _messages(
+            MessageKind.SCHEDULE_UPDATED,
+            change.payload() | {"resumed": resumed},
+            recipients,
+            transition,
+            address_counts,
+            await self._stale_reminders(change, recipients, now),
+        )
+
+    async def _suspended_the_day_before(self, schedule: DaySchedule) -> bool:
+        before = await self._repository.latest_version(
+            schedule.cherg_gpv, schedule.day - timedelta(days=1)
+        )
+        return before is not None and before.slots == SUSPENDED_DAY
 
     async def _stale_reminders(
         self, change: ScheduleChange, recipients: list[Subscription], now: datetime
@@ -253,27 +304,38 @@ class Polling:
         }
 
 
+def _has_reminders(subscription: Subscription) -> bool:
+    """They stop under emergency shutdowns, and silence would read as «the power stays on»."""
+    return bool(
+        subscription.remind_before_off_min
+        or subscription.remind_before_on_min
+        or subscription.watch_router
+    )
+
+
 def _messages(
-    change: ScheduleChange,
+    kind: MessageKind,
+    payload: dict[str, Any],
     recipients: list[Subscription],
     transition: str,
-    stale_reminders: dict[int, list[str]],
     address_counts: Mapping[int, int],
+    stale_reminders: dict[int, list[str]] | None = None,
 ) -> list[OutboxMessage]:
-    payload = change.payload()
     return [
         OutboxMessage(
             user_id=subscription.user_id,
-            kind=MessageKind.SCHEDULE_UPDATED,
+            kind=kind,
             payload=payload
             | {
                 "subscription_id": subscription.id,
                 "label": subscription.label,
                 "queue_count": len(subscription.tracked_subqueues),
                 "address_count": address_counts[subscription.user_id],
-                "stale_reminders": stale_reminders[subscription.id],
-            },
-            dedupe_key=f"update:{subscription.id}:{change.cherg_gpv}:{change.day}:{transition}",
+            }
+            | ({"stale_reminders": stale_reminders[subscription.id]} if stale_reminders else {}),
+            dedupe_key=(
+                f"update:{subscription.id}:{payload['cherg_gpv']}:{payload['day']}:{transition}"
+            ),
         )
         for subscription in recipients
     ]

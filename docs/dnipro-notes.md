@@ -82,7 +82,7 @@ All under `.../addresses/v2/`, each takes `regionId=3&dsoId=…`:
 3. **Same-named cities and streets merge** into one button (by normalised name: «м. Дніпро» = «Дніпро»); the house is looked up in every operator that has the street. City ids are *not* shared (`8` is Zhovti Vody in CEK, Kamianske in ДнЕМ), so merging is by name only. Differently named streets stay apart.
 4. **House number as text** for this region: «Напиши номер будинку», then the matches as buttons (YASNO stops at 20).
 5. **Inputs merge**: «1 ввод 1» and «1 ввод 2» are one building «1»; different groups go through the queue picking above.
-6. **`EmergencyShutdowns`**: a line «⚠️ Зараз екстрені відключення, графік не діє» in «Графік» and «Що далі»; no push and a log for the admin until the status is seen live.
+6. **`EmergencyShutdowns`**: a line «⚠️ Зараз екстрені відключення, графік не діє» in «Графік» and «Що далі»; no push and a log for the admin until the status is seen live. Changed on 2026-12-17: a push and no reminders, see "How it is built".
 7. **Links** per operator: DTEK `dtek-dnem.com.ua/ua/shutdowns` (a person in a browser gets through), CEK its «ГАВ» page on `cek.dp.ua`.
 8. **Schedules only** at first: no current-outage line by building, no planned works.
 9. **Region buttons in alphabetical order** everywhere, `/status` too: Волинська, Дніпропетровська, Львівська, Тернопільська.
@@ -96,15 +96,15 @@ All under `.../addresses/v2/`, each takes `regionId=3&dsoId=…`:
 
 ## How it is built
 
-- `adapters/yasno_api/client.py`: `YasnoClient` is the schedule source of both providers, the `SearchCatalogSource` of the region and the `SuspensionSource` of both providers.
-  - Schedules: one `planned-outages` request per operator, cached 60 s, so a poll costs 2 requests. Minutes become 48 half-hour codes (`Definite` → OFF, `NotPlanned` → ON). `WaitingForSchedule` and `EmergencyShutdowns` days give no schedule (the last version stays); an unknown status or type, or a slot off the 30-minute grid, is an `ApiSchemaError`; an Incapsula page is one too (`PacedHttp` wants JSON).
+- `adapters/yasno_api/client.py`: `YasnoClient` is the schedule source of both providers and the `SearchCatalogSource` of the region.
+  - Schedules: one `planned-outages` request per operator, cached 60 s, so a poll costs 2 requests. Minutes become 48 half-hour codes (`Definite` → OFF, `NotPlanned` → ON). `WaitingForSchedule` days give no schedule (the last version stays); an `EmergencyShutdowns` day is a schedule with the slots `SUSPENDED_DAY`; an unknown status or type, or a slot off the 30-minute grid, is an `ApiSchemaError`; an Incapsula page is one too (`PacedHttp` wants JSON).
   - Catalogue: cities and streets of both operators merge by `normalise`d name; the item id carries both operators' ids (`DnEM id × 1 000 000 + CEK id`, 0 for absent; an id that does not fit is logged and skipped), so the daily queue re-check finds the house in both without the user's text. One operator's own duplicates stay apart. Houses merge their inputs («1 ввод 1/2» → «1»); building ids are crc32 of the name. Streets need 3 letters. Queries lose a type prefix and Latin look-alikes («вул. 12a» → «12а») before YASNO's plain substring search.
   - Queues: once a house is picked, `houses?query=<name>` per operator and `group` per matching entry (2–4 requests).
 - `Catalog` takes either kind of source: a `SearchCatalogSource` is searched live (no 24 h cache for streets and houses), `asks_building_number` tells `/add` to ask for the number, and an empty queue list refuses the address.
 - `/add`: «Дніпропетровська» (region `dnipro`) → city → street → «Напиши номер будинку» → exact match or buttons → queue picking when inputs or operators differ.
 - `queue_name` adds the operator («17.1 (ДТЕК)», «1.2 (ЦЕК)») everywhere a queue is shown.
-- `CurrentOutages` asks `suspended` first: «⚠️ Зараз екстрені відключення, графік не діє» in «Що далі» and today's «Графік». No push.
-- The admin gets `SCHEDULE_SUSPENDED` («⚠️ YASNO показує екстрені відключення …») once per operator and day the worker sees the status, so the push can be designed from a real answer.
+- **Emergency shutdowns** are stored as a version of the day (`SUSPENDED_DAY`), so the cancelled schedule is out of use everywhere: no reminders, no times in «Що далі», nothing for the router. `Polling` pushes «Екстрені відключення … графік не діє» per queue, unless a new day merely goes on with yesterday's shutdowns (no push at midnight). It goes to everyone with updates **or** reminders on, so nobody's reminders stop unexplained; the push about the return goes to the same people. The schedule's return is the usual update push with «✅ Графік знову діє» on top; a new day's schedule is a plain update.
+- The admin gets `SCHEDULE_SUSPENDED` («⚠️ YASNO показує екстрені відключення …») once per operator and day the worker sees the status, so the real answer can be compared with what the users got.
 - No migration: keys `dnem:17.1`, `cek:1.2` fit the existing columns. No switching state, no planned works, no `remind_exact`.
 - Checked live through the real client on 27.11: Dnipro, вул. Братів Горобців (Дмитра Кедріна) 36 → `cek:1.2`; просп. Яворницького Дмитра 1 → `dnem:17.1` and `dnem:18.1` (its two inputs are in **different** groups, so merging inputs with queue picking matters).
 - Known limits:
