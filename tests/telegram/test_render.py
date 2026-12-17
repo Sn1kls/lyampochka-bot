@@ -738,6 +738,7 @@ def test_next_change_during_emergency_shutdowns() -> None:
         "⚠️ <b>Зараз екстрені відключення</b>, графік не діє\n\n"
         "<b>Дім &lt;&amp;&gt;</b>: коли саме зміниться світло, зараз невідомо."
     )
+    assert render_next(both, [], NOW, ["4.1"]).endswith("найближчим часом змін не заплановано.")
     assert render_next(both, [("2.2", event)], NOW, ["4.1"]).startswith(
         "⚠️ <b>Зараз екстрені відключення</b>, графік не діє · черга 4.1\n\n<b>Дім"
     )

@@ -252,7 +252,7 @@ def render_next(
         queues = texts.FOR_QUEUE.format(queue=_queue_list(suspended)) if partly else ""
         rest = (
             render_next(subscription, events, now)
-            if events
+            if events or partly
             else texts.NEXT_SUSPENDED.format(label=label)
         )
         return f"{texts.SUSPENDED.format(queues=queues)}\n\n{rest}"

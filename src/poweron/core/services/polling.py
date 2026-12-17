@@ -8,6 +8,7 @@ from typing import Any
 
 from poweron.core.domain.diff import ScheduleChange, data_hash, schedule_change
 from poweron.core.domain.models import (
+    KYIV,
     Address,
     AlertKind,
     DaySchedule,
@@ -183,8 +184,7 @@ class Polling:
         recipients = [
             subscription
             for subscription in subscribers
-            if subscription.notify_on_update
-            and cherg_gpv in subscription.tracked_subqueues
+            if cherg_gpv in subscription.tracked_subqueues
             and previous_poll is not None
             and subscription.created_at <= previous_poll
         ]
@@ -232,15 +232,22 @@ class Polling:
     ) -> list[OutboxMessage]:
         transition = f"{'new' if previous is None else previous.fetched_at.isoformat()}:{digest}"
         if schedule.slots == SUSPENDED_DAY:
-            if previous is None and await self._suspended_the_day_before(schedule):
+            # A new day of the same shutdowns is not worth a push at midnight.
+            today = now.astimezone(KYIV).date()
+            if (
+                previous is None
+                and schedule.day == today
+                and await self._suspended_the_day_before(schedule)
+            ):
                 return []
             return _messages(
                 MessageKind.SCHEDULE_SUSPENDED,
                 {"cherg_gpv": schedule.cherg_gpv, "day": schedule.day.isoformat()},
-                recipients,
+                [each for each in recipients if each.notify_on_update or _has_reminders(each)],
                 transition,
                 address_counts,
             )
+        recipients = [each for each in recipients if each.notify_on_update]
         resumed = previous is not None and previous.slots == SUSPENDED_DAY
         change = schedule_change(
             schedule.cherg_gpv,
@@ -260,7 +267,6 @@ class Polling:
         )
 
     async def _suspended_the_day_before(self, schedule: DaySchedule) -> bool:
-        """Then a suspended new day is the same shutdowns going on, not worth a push at midnight."""
         before = await self._repository.latest_version(
             schedule.cherg_gpv, schedule.day - timedelta(days=1)
         )
@@ -292,6 +298,15 @@ class Polling:
             ]
             for subscription in recipients
         }
+
+
+def _has_reminders(subscription: Subscription) -> bool:
+    """They stop under emergency shutdowns, and silence would read as «the power stays on»."""
+    return bool(
+        subscription.remind_before_off_min
+        or subscription.remind_before_on_min
+        or subscription.watch_router
+    )
 
 
 def _messages(
