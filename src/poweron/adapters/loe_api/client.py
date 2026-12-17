@@ -4,16 +4,26 @@ import time
 import zlib
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from importlib.metadata import version
+from itertools import pairwise
 from typing import Any
 
 import httpx
-from pydantic import BaseModel, TypeAdapter, ValidationError
+from pydantic import AwareDatetime, BaseModel, TypeAdapter, ValidationError
 
 from poweron.adapters.loe_api.schedule import GROUPS, LoeSchedule, parse_schedule
 from poweron.adapters.paced_http import PacedHttp
-from poweron.core.domain.models import KYIV, Address, Building, City, DaySchedule, Street
+from poweron.core.domain.models import (
+    KYIV,
+    Address,
+    Building,
+    City,
+    DaySchedule,
+    OutageKind,
+    PlannedWork,
+    Street,
+)
 from poweron.core.domain.providers import LOE, plain_subqueue, scoped_subqueue
 from poweron.core.domain.schedule import day_slots
 from poweron.core.ports import ApiSchemaError, SourceError, SourceUnavailable
@@ -26,6 +36,10 @@ CACHE_SECONDS = 60.0
 # A down source is asked once per 5 minutes, not on every one-minute pass with its retries.
 DOWN_SECONDS = 300.0
 NO_SCHEDULE = {"", "Не входить"}
+# `typeOff`. Others were seen (30, an hour long) and are left out: what they mean is unknown.
+OUTAGE_KINDS = {0: OutageKind.PLANNED, 1: OutageKind.EMERGENCY}
+# `switchSubReason`: in Ternopil's twin of this list 2 means the hourly schedule being applied.
+NOT_BY_SCHEDULE = 0
 
 logger = logging.getLogger(__name__)
 
@@ -56,10 +70,29 @@ class _Account(BaseModel):
     chergGpv: str | None = None
 
 
+class _Ref(BaseModel):
+    id: int
+
+
+class _Accident(BaseModel):
+    """An outage going on now. `koment` is not read: it may hold a customer's full name."""
+
+    id: int
+    city: _Ref
+    street: _Ref
+    dateEvent: AwareDatetime
+    datePlanIn: AwareDatetime
+    buildingNames: str | None = None
+    typeOff: int
+    switchSubReason: int
+
+
 _MENU_ITEM = TypeAdapter(_MenuItem)
 _CITIES = TypeAdapter(list[_City])
 _STREETS = TypeAdapter(list[_Street])
 _ACCOUNTS = TypeAdapter(list[_Account])
+_ACCIDENTS = TypeAdapter(list[Any])  # validated one by one, so one odd row does not drop the rest
+_ACCIDENT = TypeAdapter(_Accident)
 
 
 class LoeClient:
@@ -86,6 +119,8 @@ class LoeClient:
         # `/add` lists a street's buildings, then asks the queues of one of them; the daily
         # queue re-check goes building by building, streets mixed.
         self._streets: dict[tuple[int, int], tuple[float, dict[str, list[str]]]] = {}
+        self._accidents_lock = asyncio.Lock()
+        self._accidents: tuple[float, list[_Accident] | SourceError] | None = None
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -201,6 +236,63 @@ class LoeClient:
         self._streets[(city_id, street_id)] = (now + CACHE_SECONDS, queues)
         return queues
 
+    async def emergency_outages(self, city_id: int, street_id: int) -> list[PlannedWork]:
+        return await self._outages(OutageKind.EMERGENCY, city_id, street_id)
+
+    async def planned_works(
+        self, city_id: int, street_id: int, after: datetime
+    ) -> list[PlannedWork]:
+        """Only works already going on: the site lists nothing ahead."""
+        return await self._outages(OutageKind.PLANNED, city_id, street_id)
+
+    async def _outages(self, kind: OutageKind, city_id: int, street_id: int) -> list[PlannedWork]:
+        return [
+            PlannedWork(
+                id=accident.id,
+                street_id=street_id,
+                starts_at=accident.dateEvent.astimezone(UTC),
+                ends_at=accident.datePlanIn.astimezone(UTC),
+                reason="",
+                building_names=names,
+            )
+            for accident in await self._current_accidents()
+            if OUTAGE_KINDS.get(accident.typeOff) is kind
+            and accident.switchSubReason == NOT_BY_SCHEDULE
+            and (accident.city.id, accident.street.id) == (city_id, street_id)
+            # No buildings would mean the whole street; what it means here is unknown, unseen.
+            and (names := _names(accident.buildingNames))
+        ]
+
+    async def _current_accidents(self) -> list[_Accident]:
+        """The whole oblast in one answer (about 500 rows), so every street costs one request.
+
+        A failure is kept as long as an answer: the other streets of a pass fail at once.
+        """
+        async with self._accidents_lock:
+            if self._accidents is None or self._monotonic() >= self._accidents[0]:
+                result: list[_Accident] | SourceError
+                try:
+                    result = await self._fetch_accidents()
+                except SourceError as error:
+                    result = error
+                self._accidents = (self._monotonic() + CACHE_SECONDS, result)
+            found = self._accidents[1]
+        if isinstance(found, SourceError):
+            raise type(found)(str(found))
+        return found
+
+    async def _fetch_accidents(self) -> list[_Accident]:
+        rows = await self._list("pw_accidents", {}, _ACCIDENTS)
+        accidents = []
+        for row in rows:
+            try:
+                accidents.append(_ACCIDENT.validate_python(row))
+            except ValidationError as error:
+                logger.warning("loe: skipped an outage: %s errors", error.error_count())
+        if rows and not accidents:
+            raise ApiSchemaError("loe pw_accidents: no row matches the expected format")
+        return accidents
+
     async def _list[Model](
         self, endpoint: str, params: dict[str, Any], adapter: TypeAdapter[list[Model]]
     ) -> list[Model]:
@@ -222,6 +314,16 @@ def _validate[Model](adapter: TypeAdapter[Model], data: Any, endpoint: str) -> M
         return adapter.validate_python(data)
     except ValidationError as error:
         raise ApiSchemaError.from_validation(f"loe {endpoint}", error) from None
+
+
+def _names(listed: str | None) -> tuple[str, ...]:
+    """Names are split by a comma and a space; a comma alone belongs to the name («18,20»).
+
+    «43, ПРИМ.15» is one name too, so a part that starts with no digit also counts joined.
+    """
+    parts = [name for part in (listed or "").split(", ") if (name := part.strip())]
+    joined = [f"{name}, {rest}" for name, rest in pairwise(parts) if not rest[0].isdigit()]
+    return (*parts, *joined)
 
 
 def _stable_id(building_name: str) -> int:

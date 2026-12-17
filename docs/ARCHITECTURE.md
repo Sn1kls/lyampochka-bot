@@ -11,7 +11,7 @@ Users add an address. Each address maps to one or more **subqueues** (`4.1`). Th
 ```
 oblenergo ──fetch──▶ Polling ──version + outbox rows (one transaction)──▶ SQLite
                                                                            │
-   Reminders.tick / SubqueueChecker / PlannedWorks ──outbox rows──────────▶│
+   Reminders.tick / SubqueueChecker / PlannedWorks / OutagePushes ─outbox─▶│
                                                                            ▼
                         Notifications.dispatch ──▶ TelegramNotifier ──▶ user
 ```
@@ -26,7 +26,7 @@ oblenergo ──fetch──▶ Polling ──version + outbox rows (one transact
 |---|---|
 | `core/domain/` | pure logic: `models.py` (dataclasses), `schedule.py` (slots → UTC intervals, DST-safe), `diff.py` (change between versions), `providers.py` (region keys) |
 | `core/ports.py` | every Protocol (`ScheduleSource`, `CatalogSource`, `Repository`, `Notifier`, …) and the `SourceError` family |
-| `core/services/` | one class per job: `polling`, `reminders`, `groups` (`SubqueueChecker`, daily queue re-check), `planned_works`, `current_outages` (the emergency or planned outage on the user's building now, asked live by the bot; an emergency wins), `notifications` (outbox dispatch), `router` (when a watched router is expected to lose power), `subscriptions`, `catalog`, `schedules`, `feedback`, `status`, `alerts`, `backups` |
+| `core/services/` | one class per job: `polling`, `reminders`, `groups` (`SubqueueChecker`, daily queue re-check), `planned_works`, `current_outages` (the emergency or planned outage on the user's building now, asked live by the bot; an emergency wins), `outage_pushes` (the same outages pushed once each, every 15 min), `notifications` (outbox dispatch), `router` (when a watched router is expected to lose power), `subscriptions`, `catalog`, `schedules`, `feedback`, `status`, `alerts`, `backups` |
 | `adapters/toe_api/` | Ternopil JSON API: schedules, catalogue, planned works, emergency outages, a circuit breaker per endpoint |
 | `adapters/voe_api/` | Volyn: archive PNGs decoded from pixels (`image.py`) |
 | `adapters/loe_api/` | Lviv: schedule text per group (`schedule.py`) and the catalogue, both live from the oblenergo's APIs |
@@ -55,6 +55,7 @@ Import-linter (`pyproject.toml`) enforces it: `core` sees only stdlib and pydant
 - **A stale Volyn outages snapshot** alerts the admin once per gap (`VoeOutagesAge`, `VOE_OUTAGES_STALE`), by the same `VOE_OUTAGES_MAX_AGE` after which the bot hides the snapshot.
 - **The admin's Reply** finds its user through `feedback_messages` (ref of an admin-side message → user), never through message text. A feedback copy and its header are such messages, and so is the new-user alert: answering it is how the admin writes first. Any message outside a wizard (outside the admin chat) is feedback too: `forward_feedback` is the last handler, so it only gets what no other handler took, with a rate limit apart from the ✉️ button. Wizard state lives in memory, so text typed into a wizard across a deploy arrives as feedback. A reply-keyboard label that changes keeps its old text in `MENU_LABELS` and its handler, since old keyboards stay on phones.
 - **A day under emergency shutdowns** (YASNO only) is a stored version whose slots are `SUSPENDED_DAY`: it replaces the cancelled schedule, and `DayView.suspended` is the only thing a reader needs to check. It has no intervals, so reminders and the router see no events.
+- **Outage pushes** (`OutagePushes`) are deduplicated by address + kind + start, never by the source's id or end; rows going on at the same time are one loss of power and one push, an emergency if there is one. `PUSHED_KINDS` says what each region pushes; a region with a `CurrentOutageSource` must be in it. Silent at night (22:00–08:00), because the lists lag by hours.
 - **The router pilot** (`/router`, `Subscription.watch_router`) is shown only to `Settings.router_pilot`; core does not know about the pilot. `on_powerbank_since` is what the user pressed, not a measurement, and is only set while the router is watched; after 4 hours (`POWERBANK_LIFE`) the powerbank counts as empty and the reminders to switch to it resume, so a forgotten button does not silence them. Its reminders come from `Schedules.outages` (the queues of the address merged, a possible outage counts, whatever `remind_exact` says), not from `queue_events`.
 - `core` emits structured payloads; the text is chosen in `render.py`. Old payloads may still sit in the outbox, so a new payload field needs a default when rendered.
 - Bot texts are informal «ти», with en dashes in time ranges.
@@ -69,4 +70,4 @@ Worked examples: Volyn (`docs/volyn-notes.md`; imported catalogue, image schedul
 4. A `CatalogSource`: either the region's API (like toe) or an imported table (like Volyn: table + migration, `adapters/db/<region>_catalog.py`, an import CLI, a staleness alert like `VoeCatalogAge`, its own `cache_prefix`). A source that can only search (like YASNO) is a `SearchCatalogSource`: `/add` then asks for the house number as text. One that searches settlements and streets but lists a street's houses (like hoe) is a `StreetSearchCatalogSource`: `/add` shows the houses as buttons, as for a listed catalogue.
 5. `__main__.py`: add the region to `Catalog` (bot, keyed by region), `SchedulesByProvider` and `SubqueueChecker` (worker, keyed by provider).
 6. Telegram: `REGIONS`, `_site` and `outages_url` (the page of current outages behind the «⚡ Немає світла? Аварійні» button) in `render.py`, plus `REGION_*`, `SITE_*` and `OUTAGES_*` (when that page is not the site itself) in `texts.py`. The region button and the rest of `/add` then work.
-7. Per-region features to decide: `Subscription.has_switching` (Ternopil only, it gates `remind_exact`), planned works (Ternopil only, `PlannedWorks`), the current-outage line in «Що далі» and today's «Графік» (`CurrentOutages`: Ternopil from the API, Volyn from the Mac's snapshot), and `/status`.
+7. Per-region features to decide: `Subscription.has_switching` (Ternopil only, it gates `remind_exact`), planned works (Ternopil only, `PlannedWorks`), the current-outage line in «Що далі» and today's «Графік» (`CurrentOutages`: Ternopil and Lviv from their APIs, Volyn from the Mac's snapshot), and `/status`.

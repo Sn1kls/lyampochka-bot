@@ -395,3 +395,115 @@ async def test_a_queue_value_that_is_not_a_group_is_no_queue(client: LoeClient) 
     buildings = {building.name: building.cherg_gpv for building in await client.buildings(693, 1)}
 
     assert buildings == {"9": None, "8": "loe:2.2"}
+
+
+ACCIDENTS = load_fixture("loe_pw_accidents.json")
+ACCIDENTS_URL = f"{POWER_API}/pw_accidents"
+
+
+def street_of(row: dict[str, Any]) -> tuple[int, int]:
+    return row["city"]["id"], row["street"]["id"]
+
+
+@respx.mock
+async def test_emergency_and_planned_outages_come_from_one_list(client: LoeClient) -> None:
+    route = respx.get(ACCIDENTS_URL).respond(json=ACCIDENTS)
+    emergency, _, planned, _ = ACCIDENTS
+
+    [outage] = await client.emergency_outages(*street_of(emergency))
+    [work] = await client.planned_works(*street_of(planned), NOW)
+
+    assert outage.starts_at == datetime.fromisoformat(emergency["dateEvent"])
+    assert outage.ends_at == datetime.fromisoformat(emergency["datePlanIn"])
+    assert outage.building_names == tuple(emergency["buildingNames"].split(", "))
+    assert work.street_id == planned["street"]["id"]
+    assert await client.planned_works(*street_of(emergency), NOW) == []
+    assert route.call_count == 1
+    assert route.calls[0].request.url.params["pagination"] == "false"
+
+
+@respx.mock
+async def test_a_comment_may_name_a_customer_so_there_is_no_reason(client: LoeClient) -> None:
+    respx.get(ACCIDENTS_URL).respond(json=ACCIDENTS)
+    planned = ACCIDENTS[2]
+    assert "Прізвище" in planned["koment"]
+
+    [work] = await client.planned_works(*street_of(planned), NOW)
+
+    assert work.reason == ""
+
+
+@respx.mock
+async def test_an_unknown_kind_of_outage_is_left_out(client: LoeClient) -> None:
+    respx.get(ACCIDENTS_URL).respond(json=ACCIDENTS)
+    unknown = ACCIDENTS[3]
+
+    assert await client.emergency_outages(*street_of(unknown)) == []
+    assert await client.planned_works(*street_of(unknown), NOW) == []
+
+
+@respx.mock
+async def test_one_odd_row_does_not_hide_the_other_outages(client: LoeClient) -> None:
+    respx.get(ACCIDENTS_URL).respond(json=[{"id": 1, "street": None}, *ACCIDENTS])
+
+    assert len(await client.emergency_outages(*street_of(ACCIDENTS[0]))) == 1
+
+
+@respx.mock
+async def test_a_list_of_odd_rows_is_a_schema_error(client: LoeClient) -> None:
+    respx.get(ACCIDENTS_URL).respond(json=[{"id": 1}])
+
+    with pytest.raises(ApiSchemaError):
+        await client.emergency_outages(1, 2)
+
+
+@respx.mock
+async def test_a_down_outage_list_is_not_asked_again_for_every_street(client: LoeClient) -> None:
+    route = respx.get(ACCIDENTS_URL).respond(status_code=503)
+
+    for street_id in (1, 2, 3):
+        with pytest.raises(SourceUnavailable):
+            await client.emergency_outages(186, street_id)
+        if street_id == 1:
+            asked = route.call_count
+
+    assert route.call_count == asked
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"switchSubReason": 2},  # the hourly schedule being applied, as Ternopil marks it
+        {"buildingNames": None},  # would read as the whole street
+        {"buildingNames": " , "},
+    ],
+    ids=str,
+)
+async def test_rows_that_are_not_an_outage_of_known_buildings_are_left_out(
+    client: LoeClient, change: dict[str, Any]
+) -> None:
+    respx.get(ACCIDENTS_URL).respond(json=[ACCIDENTS[0] | change, *ACCIDENTS[1:]])
+
+    assert await client.emergency_outages(*street_of(ACCIDENTS[0])) == []
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("listed", "building", "affected"),
+    [
+        ("18, 18,20, 20", "18,20", True),
+        ("18,20", "18", False),
+        ("43, ПРИМ.15, 45", "43, ПРИМ.15", True),
+        ("43, ПРИМ.15, 45", "45", True),
+        ("1, 2,,, 2.", "2,,", True),
+    ],
+)
+async def test_a_building_name_may_hold_a_comma(
+    client: LoeClient, listed: str, building: str, affected: bool
+) -> None:
+    respx.get(ACCIDENTS_URL).respond(json=[ACCIDENTS[0] | {"buildingNames": listed}])
+
+    [outage] = await client.emergency_outages(*street_of(ACCIDENTS[0]))
+
+    assert outage.affects(building) is affected

@@ -39,6 +39,7 @@ from poweron.core.domain.providers import (
     VOE_CACHE_PREFIX,
     YASNO_CACHE_PREFIX,
 )
+from poweron.core.ports import CurrentOutageSource
 from poweron.core.services.alerts import Alerts
 from poweron.core.services.announcements import Announcements
 from poweron.core.services.backups import Backups
@@ -48,6 +49,7 @@ from poweron.core.services.current_outages import CurrentOutages
 from poweron.core.services.feedback import Feedback
 from poweron.core.services.groups import SubqueueChecker
 from poweron.core.services.notifications import Notifications
+from poweron.core.services.outage_pushes import OutagePushes
 from poweron.core.services.outages_age import VoeOutagesAge
 from poweron.core.services.planned_works import PlannedWorks
 from poweron.core.services.polling import Polling, SchedulesByProvider
@@ -90,6 +92,11 @@ async def run(role: str, settings: Settings) -> None:
     loe_client = LoeClient()
     hoe_client = HoeClient()
     krem_client = KremMirrorClient()
+    outage_sources: dict[str, CurrentOutageSource] = {
+        TOE: toe_client,
+        VOE: VoeOutages(engine),
+        LOE: loe_client,
+    }
     bot = create_bot(settings.bot_token.get_secret_value())
     alerts = (
         None
@@ -136,7 +143,7 @@ async def run(role: str, settings: Settings) -> None:
                         timedelta(seconds=settings.poll_interval_sec),
                     ),
                     admin_chat_id=settings.admin_chat_id,
-                    outages=CurrentOutages({TOE: toe_client, VOE: VoeOutages(engine)}),
+                    outages=CurrentOutages(outage_sources),
                     router_pilot=settings.router_pilot,
                 )
                 polling_task = group.create_task(
@@ -180,6 +187,7 @@ async def run(role: str, settings: Settings) -> None:
                             alerts,
                         ),
                         PlannedWorks(repository, toe_client, alerts),
+                        OutagePushes(repository, outage_sources, alerts),
                         settings.poll_interval_sec,
                         stop,
                         heartbeat,

@@ -112,6 +112,14 @@ PLANNED_WORK = {
     "reason": "Ремонт ПЛ",
 }
 
+OUTAGE = {
+    "subscription_id": 1,
+    "label": "Дім",
+    "outage_kind": "emergency",
+    "starts_at": "2026-08-22T01:25:00+00:00",
+    "ends_at": "2026-08-22T06:20:00+00:00",
+    "reason": "Аварійний випадок",
+}
 SUSPENSION = {"cherg_gpv": "kem:1.1", "day": "2026-08-22", "label": "Дім", "address_count": 2}
 
 
@@ -122,6 +130,22 @@ SUSPENSION = {"cherg_gpv": "kem:1.1", "day": "2026-08-22", "label": "Дім", "a
         ("reminder_on", REMINDER, "🔋 За 15 хв мають ДАТИ світло"),
         ("subqueues_changed", SUBQUEUES, "🔄 Для <b>Дім</b> змінилися черги."),
         ("planned_work", PLANNED_WORK, "🛠 <b>Дім</b>: планові роботи 22.08 з 08:30 до 17:30"),
+        (
+            "current_outage",
+            OUTAGE,
+            "⚠️ <b>Дім</b>: аварійне відключення з 04:25, світло обіцяють дати о 09:20\n"
+            "Причина: Аварійний випадок",
+        ),
+        (
+            "current_outage",
+            OUTAGE
+            | {
+                "outage_kind": "planned",
+                "starts_at": "2026-08-21T20:27:00+00:00",
+                "ends_at": "2026-08-23T08:00:00+00:00",
+            },
+            "🛠 <b>Дім</b>: планове відключення з 21.08 23:27, світло обіцяють дати 23.08 об 11:00",
+        ),
         (
             "schedule_suspended",
             SUSPENSION,
@@ -137,6 +161,19 @@ async def test_new_kinds_are_rendered_and_sent(
     await notifier_with(bot).send("42", kind, payload)
 
     assert bot.sent[0][1].startswith(start)
+
+
+@pytest.mark.parametrize(("night", "silent"), [(True, True), (False, None)])
+async def test_an_outage_at_night_makes_no_sound(
+    monkeypatch: pytest.MonkeyPatch, night: bool, silent: bool | None
+) -> None:
+    monkeypatch.setattr("poweron.adapters.telegram.notifier.is_night", lambda now: night)
+    bot = FakeBot()
+
+    await notifier_with(bot).send("42", "current_outage", OUTAGE)
+    await notifier_with(bot).send("42", "reminder_off", REMINDER)
+
+    assert bot.silent == [silent, None]
 
 
 async def test_menu_update_brings_the_new_keyboard() -> None:

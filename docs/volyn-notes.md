@@ -160,7 +160,7 @@ Looked at from the owner's Mac on 2026-11-26 ~11:40 (fixtures `voe_outages_lutsk
   - The last cell holds start and expected end, `YYYY-MM-DD HH:MM` each, split by an `<hr>`.
   - Type / reason pairs seen: «Аварійне вимкнення» / «Аварійний випадок в мережах», «Планове вимкнення» / «Планові ремонтні роботи», «Застосування ГПВ» / «Встановлено ліміт споживання» (the hourly schedule being applied; its end is the end of the schedule block).
 - No outages: the filter line and «За вашим запитом станом на DD-MM-YYYY HH:MM вимкнень не знайдено.», no table.
-- Not observed yet: how long rows stay after their expected end, whether ends move, and how often an emergency row appears and goes.
+- Observed on 26–27 Nov (95 snapshots, ~30 h): no start or end of a listed row ever moved and no row came back, so street + kind + start is a safe key. Some planned rows changed their list of buildings. Planned rows appear ~17 min after the start (median). **Emergency rows appear late**: about a third of the incidents within 40 min, the rest after 1–4 h; the promised end is then ~1 h 45 min ahead, yet a row stays listed only ~30 min (median).
 
 ## Server access
 

@@ -30,6 +30,7 @@ from poweron.core.domain.providers import (
     provider_of,
     region_of,
 )
+from poweron.core.services.outage_pushes import PUSHED_KINDS
 
 from . import texts
 
@@ -418,6 +419,20 @@ def render_current_outage(outage: CurrentOutage, now: datetime) -> str:
     return text
 
 
+def render_outage_push(payload: Mapping[str, Any]) -> str:
+    starts_at = datetime.fromisoformat(payload["starts_at"]).astimezone(KYIV)
+    ends_at = datetime.fromisoformat(payload["ends_at"]).astimezone(KYIV)
+    start, at = f"{starts_at:%H:%M}", _at(ends_at, f"{ends_at:%H:%M}")
+    if starts_at.date() != ends_at.date():
+        start, at = f"{starts_at:%d.%m} {start}", f"{ends_at:%d.%m} {at}"
+    text = texts.OUTAGE_PUSHES[payload["outage_kind"]].format(
+        label=escape(payload["label"]), start=start, at=at
+    )
+    if payload["reason"]:
+        text += texts.OUTAGE_REASON.format(reason=escape(payload["reason"]))
+    return text
+
+
 def render_planned_work(payload: Mapping[str, Any]) -> str:
     starts_at = datetime.fromisoformat(payload["starts_at"]).astimezone(KYIV)
     ends_at = datetime.fromisoformat(payload["ends_at"]).astimezone(KYIV)
@@ -443,9 +458,14 @@ def minutes_text(minutes: int) -> str:
 
 def render_settings(subscription: Subscription) -> str:
     updates = texts.SETTINGS_ENABLED if subscription.notify_on_update else texts.SETTINGS_DISABLED
+    updates_line = (
+        texts.SETTINGS_UPDATES_AND_OUTAGES
+        if subscription.provider in PUSHED_KINDS
+        else texts.SETTINGS_UPDATES
+    )
     lines = [
         texts.SETTINGS_TITLE.format(label=escape(subscription.label)),
-        texts.SETTINGS_UPDATES.format(state=updates),
+        updates_line.format(state=updates),
         texts.SETTINGS_REMINDER_OFF.format(when=minutes_text(subscription.remind_before_off_min)),
         texts.SETTINGS_REMINDER_ON.format(when=minutes_text(subscription.remind_before_on_min)),
     ]
