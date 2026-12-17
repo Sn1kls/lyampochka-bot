@@ -555,3 +555,8 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - Decisions (owner): the rules above, agreed on 2026-11-26; silent nights added now, since the Volyn observation showed emergency rows 1–4 h late (`docs/volyn-notes.md`). So the push explains an outage rather than warns of it.
 - The first pass after the release pushes every outage going on at that moment.
 - Not covered: Khmelnytskyi has an emergency list per district on its site, but no emergency was there to look at; DTEK's regions have no list the server can read.
+
+## 2026-12-17: Volyn and Lviv outages checked every 5 minutes
+
+- Done: the Mac exports Volyn's outages every 5 minutes instead of 15, and the worker checks Volyn and Lviv every 5. Ternopil stays at 15: it costs one request per subscribed street.
+- Why: the owner asked during a large accident in Volyn. Our own delay was up to 30 minutes on top of the site's; now up to 10. The site's stamp moves every 5 minutes, so asking more often brings nothing.

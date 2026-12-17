@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from datetime import UTC, datetime
 
-from poweron.core.domain.providers import LOE
+from poweron.core.domain.providers import LOE, TOE
 from poweron.core.ports import Heartbeat
 from poweron.core.services.announcements import Announcements
 from poweron.core.services.backups import Backups
@@ -25,7 +25,9 @@ NEW_SUBQUEUE_INTERVAL = 10.0
 REMINDER_INTERVAL = 60.0
 CHECK_SUBQUEUES_INTERVAL = 3600.0
 PLANNED_WORKS_INTERVAL = 3600.0
+# Ternopil costs a request per subscribed street; Lviv is one request and Volyn a table in the DB.
 OUTAGE_PUSHES_INTERVAL = 900.0
+FAST_OUTAGE_PUSHES_INTERVAL = 300.0
 BACKUP_INTERVAL = 600.0
 NUDGE_INTERVAL = 600.0
 VOE_CATALOG_AGE_INTERVAL = 86400.0
@@ -127,9 +129,20 @@ async def run_worker(
         )
         group.create_task(
             repeat(
-                lambda: outage_pushes.check(datetime.now(UTC), stop.is_set),
+                lambda: outage_pushes.check(
+                    datetime.now(UTC), stop.is_set, lambda provider: provider == TOE
+                ),
                 stop,
                 OUTAGE_PUSHES_INTERVAL,
+            )
+        )
+        group.create_task(
+            repeat(
+                lambda: outage_pushes.check(
+                    datetime.now(UTC), stop.is_set, lambda provider: provider != TOE
+                ),
+                stop,
+                FAST_OUTAGE_PUSHES_INTERVAL,
             )
         )
 
