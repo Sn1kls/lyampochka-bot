@@ -35,7 +35,7 @@ from poweron.core.domain.models import (
     Street,
     Subscription,
 )
-from poweron.core.domain.providers import QUEUES_PICKED_BY_HAND, TOE, plain_subqueue
+from poweron.core.domain.providers import TOE, plain_subqueue, queues_of
 from poweron.core.ports import SourceError
 from poweron.core.services.catalog import Catalog, find_by_name
 from poweron.core.services.current_outages import CurrentOutages
@@ -53,7 +53,9 @@ from .middleware import KnownUser, alert
 from .notifier import message_ref
 from .render import (
     queue_name,
+    region_place,
     render_address,
+    render_address_or_queue,
     render_ask_queue,
     render_confirm,
     render_current_outage,
@@ -92,7 +94,8 @@ class RenameFlow(StatesGroup):
 
 class AddFlow(StatesGroup):
     region = State()
-    region_queue = State()  # instead of the address, where there is no lookup
+    address_or_queue = State()
+    region_queue = State()  # instead of the address
     city = State()
     street = State()
     building = State()
@@ -424,9 +427,8 @@ async def _send_feedback(
             await message.answer(texts.FEEDBACK_NOT_COPYABLE)
         return
     admin_ids = [copy.message_id for copy in copied]
-    header = render_feedback_header(
-        user_id, display_name(event_from_user), await subscriptions.of_user(user_id)
-    )
+    addresses = await subscriptions.of_user(user_id)
+    header = render_feedback_header(user_id, display_name(event_from_user), addresses)
     try:
         sent = await bot.send_message(
             admin_chat_id,
@@ -445,7 +447,12 @@ async def _send_feedback(
         [message_ref(admin_chat_id, admin_id) for admin_id in admin_ids],
         _now(),
     )
-    await message.answer(texts.FEEDBACK_SENT)
+    if asked or answering is not None or addresses:
+        await message.answer(texts.FEEDBACK_SENT)
+    else:  # they may have just typed their address into the chat
+        await message.answer(
+            texts.FEEDBACK_SENT_NO_ADDRESS, reply_markup=keyboards.actions_keyboard("add")
+        )
 
 
 _albums: dict[str, list[int]] = {}
@@ -743,30 +750,57 @@ async def pick_region(
     state: FSMContext,
     catalogs: Mapping[str, Catalog],
 ) -> None:
-    if (queues := QUEUES_PICKED_BY_HAND.get(callback_data.provider)) is not None:
-        await _ask_queue(callback, state, callback_data.provider, queues)
+    region = callback_data.provider
+    if region not in catalogs:
+        if queues_of(region):
+            await _ask_queue(callback, state, region)
+        else:
+            await alert(callback, texts.STALE_BUTTON)
         return
-    if callback_data.provider not in catalogs:
+    if not queues_of(region):
+        await _ask_address(callback, state, region, catalogs[region])
+        return
+    await state.set_state(AddFlow.address_or_queue)
+    await _respond(
+        callback, render_address_or_queue(region), keyboards.address_or_queue_keyboard(region)
+    )
+
+
+@router.callback_query(AddFlow.address_or_queue, keyboards.AddBy.filter())
+async def pick_address_or_queue(
+    callback: CallbackQuery,
+    callback_data: keyboards.AddBy,
+    state: FSMContext,
+    catalogs: Mapping[str, Catalog],
+) -> None:
+    region = callback_data.region
+    if region not in catalogs or not queues_of(region):
         await alert(callback, texts.STALE_BUTTON)
-        return
-    await state.update_data(provider=callback_data.provider)
-    if (city := catalogs[callback_data.provider].only_city) is not None:
+    elif callback_data.queue:
+        await _ask_queue(callback, state, region)
+    else:
+        await _ask_address(callback, state, region, catalogs[region])
+
+
+async def _ask_address(
+    callback: CallbackQuery, state: FSMContext, region: str, catalog: Catalog
+) -> None:
+    await state.update_data(provider=region)
+    if (city := catalog.only_city) is not None:
         await _choose_city(callback, state, asdict(city))
         return
     await state.set_state(AddFlow.city)
     await _respond(callback, texts.ASK_CITY)
 
 
-async def _ask_queue(
-    callback: CallbackQuery, state: FSMContext, provider: str, queues: Sequence[str]
-) -> None:
+async def _ask_queue(callback: CallbackQuery, state: FSMContext, region: str) -> None:
     generation = (await state.get_data()).get("generation", 0) + 1
-    await state.update_data(all_queues=queues, generation=generation)
+    await state.update_data(provider=region, generation=generation)
     await state.set_state(AddFlow.region_queue)
     await _respond(
         callback,
-        render_ask_queue(provider),
-        keyboards.picked_queue_keyboard(queues, generation),
+        render_ask_queue(region),
+        keyboards.picked_queue_keyboard(region, queues_of(region), generation),
     )
 
 
@@ -777,18 +811,19 @@ async def pick_region_queue(
     data = await _current_data(callback, callback_data, state)
     if data is None:
         return
-    if not 0 <= callback_data.index < len(data["all_queues"]):
+    queues = queues_of(data["provider"])
+    if not 0 <= callback_data.index < len(queues):
         await alert(callback, texts.STALE_BUTTON)
         return
-    queue = data["all_queues"][callback_data.index]
+    queue = queues[callback_data.index]
     name = texts.PICKED_QUEUE.format(queue=queue_name(queue))
     await state.update_data(
-        city=asdict(City(1, texts.OBLAST_KYIV, None)),
+        city=asdict(City(1, region_place(data["provider"]), None)),
         street=asdict(Street(0, "")),
         building=asdict(Building(callback_data.index, name, queue)),
         subqueues=[queue],
         tracked=[queue],
-        label=texts.DEFAULT_LABEL,
+        label=texts.BUTTON_QUEUE.format(queue=queue_name(queue)),
     )
     await state.set_state(AddFlow.confirm)
     await _show_confirm(callback, state)
@@ -1129,6 +1164,11 @@ async def stale_button(callback: CallbackQuery) -> None:
 def _queue_of(subscription: Subscription, plain: str) -> str | None:
     """The address's queue that a button names by its plain subqueue."""
     return next((queue for queue in subscription.subqueues if plain_subqueue(queue) == plain), None)
+
+
+@router.message(AddFlow.address_or_queue, F.text)
+async def choice_typed(message: Message) -> None:
+    await message.answer(texts.PICK_BUTTON)
 
 
 @router.message(AddFlow.region_queue, F.text)

@@ -1128,6 +1128,7 @@ async def test_a_volyn_address_is_saved_with_its_namespaced_queue(chat: Chat) ->
     await chat.say("/start")
     await chat.say("/add")
     await chat.press(keyboards.Region(provider="voe"))
+    await chat.press_button(texts.BUTTON_BY_ADDRESS)
     await chat.say("ківерці")
     await chat.say("незалежності")
     await chat.say("19")
@@ -1145,6 +1146,7 @@ async def test_a_lviv_address_is_saved_with_its_namespaced_queue(chat: Chat) -> 
     await chat.say("/start")
     await chat.say("/add")
     await chat.press(keyboards.Region(provider="loe"))
+    await chat.press_button(texts.BUTTON_BY_ADDRESS)
     await chat.say("львів")
     await chat.say("Ринок. пл.")
     await chat.say("3")
@@ -1162,6 +1164,7 @@ async def test_a_volyn_building_outside_the_schedules_is_refused(chat: Chat) -> 
     await chat.say("/start")
     await chat.say("/add")
     await chat.press(keyboards.Region(provider="voe"))
+    await chat.press_button(texts.BUTTON_BY_ADDRESS)
     for text in ("ківерці", "незалежності", "22"):
         await chat.say(text)
 
@@ -1224,6 +1227,7 @@ async def open_dnipro_street(chat: Chat) -> None:
     await chat.say("/start")
     await chat.say("/add")
     await chat.press(keyboards.Region(provider="dnipro"))
+    await chat.press_button(texts.BUTTON_BY_ADDRESS)
     await chat.say("дніпро")
     await chat.say("Братів Горобців")
 
@@ -1283,6 +1287,7 @@ async def test_kyiv_goes_straight_to_the_street(chat: Chat) -> None:
     await chat.say("/start")
     await chat.say("/add")
     await chat.press_button("Київ (місто)")
+    await chat.press_button(texts.BUTTON_BY_ADDRESS)
 
     assert chat.edited_texts()[-1] == texts.ASK_STREET.format(city="м. Київ")
 
@@ -1306,6 +1311,7 @@ async def test_a_searched_street_with_namesakes_is_never_picked_for_the_user(
     await chat.say("/start")
     await chat.say("/add")
     await chat.press_button("Київ (місто)")
+    await chat.press_button(texts.BUTTON_BY_ADDRESS)
     await chat.say(typed)
 
     assert chat.sent_texts()[-1] == texts.CHOOSE_STREET
@@ -1355,9 +1361,98 @@ async def test_the_same_oblast_queue_is_not_added_twice_but_another_one_is(chat:
 
     homes = await chat.subscriptions.of_user(1)
     assert [home.subqueues for home in homes] == [("krem:2.1",), ("krem:3.2",)]
-    # Both are called «Дім», so the buttons tell the queues apart.
     await chat.say("/remove")
-    assert button_texts(chat.last_reply_markup())[:2] == [
-        ["Дім – черга 2.1, Київська область"],
-        ["Дім – черга 3.2, Київська область"],
+    assert button_texts(chat.last_reply_markup())[:2] == [["Черга 2.1"], ["Черга 3.2"]]
+
+
+async def open_queues(chat: Chat, region: str) -> list[list[str]]:
+    await chat.say("/start")
+    await chat.say("/add")
+    await chat.press_button(region)
+    await chat.press_button(texts.BUTTON_BY_QUEUE)
+    return button_texts(chat.last_inline_markup())[:-1]
+
+
+async def test_a_queue_is_picked_instead_of_the_address(chat: Chat) -> None:
+    assert await open_queues(chat, "Волинська") == [
+        ["1.1", "1.2", "2.1", "2.2"],
+        ["3.1", "3.2", "4.1", "4.2"],
+        ["5.1", "5.2", "6.1", "6.2"],
     ]
+
+    await chat.press_button("2.1")
+    assert "<b>Волинська область, черга 2.1</b>" in chat.edited_texts()[-1]
+    await chat.press_button(texts.BUTTON_SAVE)
+
+    [added] = await chat.subscriptions.of_user(1)
+    assert (added.label, added.subqueues, added.by_queue) == ("Черга 2.1", ("voe:2.1",), True)
+
+
+async def test_the_same_queue_of_two_regions_is_two_subscriptions(chat: Chat) -> None:
+    for region in ("Волинська", "Львівська"):
+        await open_queues(chat, region)
+        await chat.press_button("2.1")
+        await chat.press_button(texts.BUTTON_SAVE)
+
+    added = await chat.subscriptions.of_user(1)
+    assert [(one.city_name, one.subqueues) for one in added] == [
+        ("Волинська область", ("voe:2.1",)),
+        ("Львівська область", ("loe:2.1",)),
+    ]
+
+
+async def test_all_sixty_kyiv_queues_fit_on_the_screen(chat: Chat) -> None:
+    rows = await open_queues(chat, "Київ (місто)")
+    assert (rows[0], rows[-1][-1], len(rows)) == (
+        ["1.1", "2.1", "3.1", "4.1", "5.1", "6.1"],
+        "60.1",
+        10,
+    )
+
+    await chat.press_button("37.1")
+    assert "<b>Київ, черга 37.1</b>" in chat.edited_texts()[-1]
+
+
+async def test_a_dnipro_queue_names_its_operator(chat: Chat) -> None:
+    rows = await open_queues(chat, "Дніпропетровська")
+    assert rows[0] == ["1.1 (ДТЕК)", "2.1 (ДТЕК)", "3.1 (ДТЕК)"]
+    assert sum(map(len, rows)) == 30
+
+    for queue in ("1.1 (ДТЕК)", "1.1 (ЦЕК)"):
+        await open_queues(chat, "Дніпропетровська")
+        await chat.press_button(queue)
+        await chat.press_button(texts.BUTTON_SAVE)
+
+    added = await chat.subscriptions.of_user(1)
+    assert [one.subqueues for one in added] == [("dnem:1.1",), ("cek:1.1",)]
+
+
+@pytest.mark.parametrize(
+    ("region", "outages"),
+    [("Волинська", True), ("Львівська", True), ("Хмельницька", False), ("Київ (місто)", False)],
+)
+async def test_the_choice_says_what_an_address_gives(
+    chat: Chat, region: str, outages: bool
+) -> None:
+    await chat.say("/start")
+    await chat.say("/add")
+    await chat.press_button(region)
+
+    assert ("аварійні" in chat.edited_texts()[-1]) is outages
+
+
+async def test_ternopil_asks_for_the_address_at_once(chat: Chat) -> None:
+    await chat.say("/start")
+    await chat.say("/add")
+    await chat.press_button("Тернопільська")
+
+    assert chat.edited_texts()[-1] == texts.ASK_CITY
+
+
+async def test_text_instead_of_the_choice_points_to_the_buttons(chat: Chat) -> None:
+    await chat.say("/start")
+    await chat.say("/add")
+    await chat.press_button("Волинська")
+    await chat.say("Ківерці")
+
+    assert chat.sent_texts()[-1] == texts.PICK_BUTTON

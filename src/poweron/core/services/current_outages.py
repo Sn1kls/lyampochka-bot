@@ -38,7 +38,7 @@ class CurrentOutages:
 
     async def current(self, subscription: Subscription, now: datetime) -> CurrentOutage | None:
         source = self._sources.get(subscription.provider)
-        if source is None:
+        if source is None or subscription.by_queue:
             return None
         address = subscription.address
         # One budget for both requests, so the user never waits longer than the timeout.

@@ -133,8 +133,22 @@ def render_queues(subqueues: Sequence[str], tracked: Sequence[str]) -> str:
     return texts.QUEUES_MANY.format(queues=joined)
 
 
-def render_ask_queue(provider: str) -> str:
-    return texts.ASK_QUEUE.format(url=_site(provider)[0])
+def render_address_or_queue(region: str) -> str:
+    return (
+        texts.ASK_ADDRESS_OR_QUEUE_OUTAGES if region in PUSHED_KINDS else texts.ASK_ADDRESS_OR_QUEUE
+    )
+
+
+def render_ask_queue(region: str) -> str:
+    """Kyiv oblast has no address lookup, so the operator's site has to tell the queue."""
+    if region == KREM:
+        return texts.ASK_QUEUE_NO_LOOKUP.format(url=_site(region)[0])
+    return texts.ASK_QUEUE
+
+
+def region_place(region: str) -> str:
+    """Stands where the city would for a queue picked by hand."""
+    return texts.CITY_KYIV if region == KEM else texts.OBLAST.format(region=REGIONS[region])
 
 
 def render_list(subscriptions: Sequence[Subscription]) -> str:
@@ -460,7 +474,7 @@ def render_settings(subscription: Subscription) -> str:
     updates = texts.SETTINGS_ENABLED if subscription.notify_on_update else texts.SETTINGS_DISABLED
     updates_line = (
         texts.SETTINGS_UPDATES_AND_OUTAGES
-        if subscription.provider in PUSHED_KINDS
+        if subscription.provider in PUSHED_KINDS and not subscription.by_queue
         else texts.SETTINGS_UPDATES
     )
     lines = [

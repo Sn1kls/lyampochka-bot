@@ -339,6 +339,29 @@ def probe_planned(city_id: int, after: str | None = None) -> int:
     return 0
 
 
+def probe_queues(city_id: int, max_streets: int, min_buildings: int = 5) -> int:
+    """Which subqueues the city's buildings are in, with a few addresses of each."""
+    _, _, body = get("/pw_streets", {"pagination": "false", "city.id": city_id})
+    streets = members(body)
+    print(f"streets: {len(streets)}")
+    found: dict[str, list[str]] = {}
+    for street in streets[:: max(1, len(streets) // max_streets)][:max_streets]:
+        params = {"cityId": city_id, "streetId": street["id"]}
+        status, _, body = get("/pw-accounts/building-names", params)
+        if status != 200 or not isinstance(body, dict):
+            print(f"  {street['name']}: {status}")
+            continue
+        by_queue = Counter(str(row["chergGpv"]).strip() for row in body["buildingNames"])
+        for row in body["buildingNames"]:
+            queue = str(row["chergGpv"]).strip()
+            examples = found.setdefault(queue, [])
+            if len(examples) < 6 and by_queue[queue] >= min_buildings:
+                examples.append(f"{street['id']}/{street['name']}/{row['buildingName']}")
+    for queue, examples in sorted(found.items()):
+        print(f"{queue}: {examples}")
+    return 0
+
+
 def probe_accidents(out_dir: Path, city_id: str = "") -> int:
     """Shape of current outages, as the site's realtime page asks; raw JSON goes to `out_dir`
     because rows name streets and buildings."""
@@ -364,6 +387,8 @@ def probe_accidents(out_dir: Path, city_id: str = "") -> int:
 if __name__ == "__main__":
     if sys.argv[1:2] == ["accidents"]:
         sys.exit(probe_accidents(Path(sys.argv[2]), sys.argv[3] if len(sys.argv) > 3 else ""))
+    if sys.argv[1:2] == ["queues"]:
+        sys.exit(probe_queues(int(sys.argv[2]), int(sys.argv[3])))
     if sys.argv[1:2] == ["planned"]:
         sys.exit(probe_planned(int(sys.argv[2]), sys.argv[3] if len(sys.argv) > 3 else None))
     if sys.argv[1:2] == ["building"]:

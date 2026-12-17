@@ -56,9 +56,25 @@ def scoped_subqueue(provider: str, plain: str) -> str:
     return plain if provider == TOE else f"{provider}:{plain}"
 
 
-# Regions with no address lookup: the user looks the queue up on the operator's site.
-QUEUES_PICKED_BY_HAND = {
-    KREM: tuple(
-        scoped_subqueue(KREM, f"{group}.{half}") for group in range(1, 7) for half in (1, 2)
+def _queues(provider: str, groups: int, halves: int = 2) -> tuple[str, ...]:
+    return tuple(
+        scoped_subqueue(provider, f"{group}.{half}")
+        for group in range(1, groups + 1)
+        for half in range(1, halves + 1)
     )
+
+
+# Queues a user may pick by hand. No Ternopil: its API gives a schedule only for a real address,
+# and some of its queues differ only by a suffix people never see («4.2» and «4.2#Пд»).
+_QUEUES_OF_REGION = {
+    VOE: _queues(VOE, 6),
+    LOE: _queues(LOE, 6),
+    HOE: _queues(HOE, 6),
+    KREM: _queues(KREM, 6),
+    KEM: _queues(KEM, 60, halves=1),
+    DNIPRO: _queues(DNEM, 18, halves=1) + _queues(CEK, 6),
 }
+
+
+def queues_of(region: str) -> tuple[str, ...]:
+    return _QUEUES_OF_REGION.get(region, ())
