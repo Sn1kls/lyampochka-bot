@@ -178,9 +178,9 @@ async def test_the_day_says_it_is_suspended(world: World) -> None:
     assert (today.suspended, tomorrow.suspended) == (True, False)
 
 
-@pytest.mark.parametrize(("remind_min", "kinds"), [(15, ["schedule_suspended"]), (0, [])])
-async def test_reminders_alone_are_enough_to_hear_why_they_stop(
-    world: World, remind_min: int, kinds: list[str]
+@pytest.mark.parametrize("remind_min", [15, 0])
+async def test_reminders_alone_are_enough_to_hear_why_they_stop_and_that_they_are_back(
+    world: World, remind_min: int
 ) -> None:
     subscription = await world.subscribe(QUEUE)
     await Subscriptions(world.repository).update_settings(
@@ -191,8 +191,13 @@ async def test_reminders_alone_are_enough_to_hear_why_they_stop(
     )
     await world.poll(NOW, applies())
 
-    assert await world.poll(later(5), suspended()) == kinds
-    assert await world.poll(later(10), applies()) == []  # an update they turned off
+    started = await world.poll(later(5), suspended())
+    ended = await world.poll(later(10), applies())
+    plain_update = await world.poll(later(15), applies(at="21:00"))
+
+    assert started == (["schedule_suspended"] if remind_min else [])
+    assert ended == (["schedule_updated"] if remind_min else [])
+    assert plain_update == []  # they turned these off
 
 
 async def test_a_suspended_tomorrow_is_news_even_while_today_is_suspended(world: World) -> None:

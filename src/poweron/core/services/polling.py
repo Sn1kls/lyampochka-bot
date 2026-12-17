@@ -247,8 +247,12 @@ class Polling:
                 transition,
                 address_counts,
             )
-        recipients = [each for each in recipients if each.notify_on_update]
         resumed = previous is not None and previous.slots == SUSPENDED_DAY
+        recipients = [
+            each
+            for each in recipients
+            if each.notify_on_update or (resumed and _has_reminders(each))
+        ]
         change = schedule_change(
             schedule.cherg_gpv,
             schedule.day,
