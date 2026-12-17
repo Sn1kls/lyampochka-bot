@@ -176,6 +176,7 @@ Observed 2026-11-25 16:04 – 2026-11-26 09:08, every 30 min (`probe.py accident
 - `id` changes on every request for the same outage: no use as a dedupe key.
 - Bot use: `EmergencyOutages` asks per street while the user waits (5 min cache, 3 s timeout). Missing line ≠ no outage,
   so the link button stays.
+- `OutagePushes` asks per subscribed street every 15 min. Its dedupe key is the start, since ids change and the end moves.
 
 ## Site pages for users (2026-11-24)
 

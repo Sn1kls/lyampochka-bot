@@ -125,9 +125,9 @@ async def test_a_failure_is_remembered_for_a_minute(home: Subscription) -> None:
 
 async def test_regions_without_a_source_ask_nothing(home: Subscription) -> None:
     source = FakeOutages()
-    lviv = replace(home, subqueues=("loe:3.1",), tracked_subqueues=("loe:3.1",))
+    khmelnytskyi = replace(home, subqueues=("hoe:3.1",), tracked_subqueues=("hoe:3.1",))
 
-    assert await outages(source).current(lviv, NOW) is None
+    assert await outages(source).current(khmelnytskyi, NOW) is None
     assert source.calls == []
 
 

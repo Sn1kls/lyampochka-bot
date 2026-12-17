@@ -12,6 +12,7 @@ from poweron.core.services.backups import Backups
 from poweron.core.services.catalog_age import VoeCatalogAge
 from poweron.core.services.groups import SubqueueChecker
 from poweron.core.services.notifications import Notifications
+from poweron.core.services.outage_pushes import OutagePushes
 from poweron.core.services.outages_age import VoeOutagesAge
 from poweron.core.services.planned_works import PlannedWorks
 from poweron.core.services.polling import Polling
@@ -24,6 +25,7 @@ NEW_SUBQUEUE_INTERVAL = 10.0
 REMINDER_INTERVAL = 60.0
 CHECK_SUBQUEUES_INTERVAL = 3600.0
 PLANNED_WORKS_INTERVAL = 3600.0
+OUTAGE_PUSHES_INTERVAL = 900.0
 BACKUP_INTERVAL = 600.0
 NUDGE_INTERVAL = 600.0
 VOE_CATALOG_AGE_INTERVAL = 86400.0
@@ -41,6 +43,7 @@ async def run_worker(
     reminders: Reminders,
     subqueue_checker: SubqueueChecker,
     planned_works: PlannedWorks,
+    outage_pushes: OutagePushes,
     poll_interval: float,
     stop: asyncio.Event,
     heartbeat: Heartbeat | None = None,
@@ -120,6 +123,13 @@ async def run_worker(
                 lambda: planned_works.check(datetime.now(UTC), stop.is_set),
                 stop,
                 PLANNED_WORKS_INTERVAL,
+            )
+        )
+        group.create_task(
+            repeat(
+                lambda: outage_pushes.check(datetime.now(UTC), stop.is_set),
+                stop,
+                OUTAGE_PUSHES_INTERVAL,
             )
         )
 

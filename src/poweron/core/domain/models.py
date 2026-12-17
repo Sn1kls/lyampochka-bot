@@ -78,6 +78,10 @@ class PlannedWork:
         listed = {normalise(name) for name in self.building_names}
         return not listed or normalise(building_name) in listed
 
+    def going_on(self, building_name: str, now: datetime) -> bool:
+        """The oblenergo leaves some outages open for days after their planned end."""
+        return self.starts_at <= now < self.ends_at and self.affects(building_name)
+
 
 class OutageKind(StrEnum):
     EMERGENCY = "emergency"
@@ -116,6 +120,7 @@ class MessageKind(StrEnum):
     ROUTER_POWERBANK_LOW = "router_powerbank_low"
     SUBQUEUES_CHANGED = "subqueues_changed"
     PLANNED_WORK = "planned_work"
+    CURRENT_OUTAGE = "current_outage"
     MENU_UPDATED = "menu_updated"
     NO_ADDRESS = "no_address"
     FEEDBACK_REPLY = "feedback_reply"
