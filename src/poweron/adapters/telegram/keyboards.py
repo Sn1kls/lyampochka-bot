@@ -204,6 +204,20 @@ def queue_keyboard(subqueues: Sequence[str], generation: int) -> InlineKeyboardM
     return builder.as_markup()
 
 
+def picked_queue_keyboard(subqueues: Sequence[str], generation: int) -> InlineKeyboardMarkup:
+    """Every queue of the region, four in a row."""
+    builder = InlineKeyboardBuilder()
+    for index, queue in enumerate(subqueues):
+        builder.button(
+            text=queue_name(queue), callback_data=QueueChoice(index=index, generation=generation)
+        )
+    builder.adjust(4)
+    cancel = InlineKeyboardBuilder()
+    cancel.button(text=texts.BUTTON_CANCEL, callback_data=Decision(action="add", accepted=False))
+    builder.attach(cancel)
+    return builder.as_markup()
+
+
 def _outages_button(provider: str) -> InlineKeyboardButton:
     return InlineKeyboardButton(text=texts.BUTTON_OUTAGES, url=outages_url(provider))
 
@@ -253,9 +267,16 @@ def subscription_keyboard(
         if labels[text] > 1:
             text = texts.BUTTON_SAME_LABEL.format(
                 label=text,
-                street=subscription.street_name,
-                building=subscription.address.building_name,
-                city=subscription.city_name,
+                place=", ".join(
+                    filter(
+                        None,
+                        (
+                            subscription.street_name,
+                            subscription.address.building_name,
+                            subscription.city_name,
+                        ),
+                    )
+                ),
             )
         builder.button(
             text=text,

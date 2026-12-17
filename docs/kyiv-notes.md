@@ -1,6 +1,6 @@
 # Kyiv: research notes
 
-Status: **the city is built** (2026-12-17, branch `feature/kyiv`). The oblast is researched, not built.
+Status: **both are built** (2026-12-17): the city on `feature/kyiv`, the oblast on `feature/kyiv-oblast`.
 
 ## Kyiv city
 
@@ -14,7 +14,7 @@ YASNO's public API, the one Dnipropetrovsk uses (`docs/dnipro-notes.md` has the 
 
 How it is built:
 
-- Provider and region `kem`, shown as «Київ (місто)», since the oblast will be a button of its own.
+- Provider and region `kem`, shown as «Київ (місто)», since the oblast is a button of its own.
 - `YasnoClient` takes a `YasnoRegion`. `KYIV_REGION` has one operator, so its item ids are YASNO's own, and an `only_city`, so no `cityId` is sent. Both clients share one `PacedHttp`: one host, one request a second.
 - `Catalog.only_city`: `/add` goes from the region button straight to the street.
 - A two-word street is searched in both word orders, and `Catalog` accepts the typed words in any order. This is one more request per operator, for Dnipropetrovsk too.
@@ -25,7 +25,7 @@ Known limits:
 - A street type typed in full («бульвар Шевченка») finds nothing, as everywhere: only short prefixes are dropped.
 - The rest as for Dnipropetrovsk: 20 items per search, no outages by building, no planned works, `EmergencyShutdowns` not seen live.
 
-## Kyiv oblast (not built)
+## Kyiv oblast
 
 DTEK Kyiv Regional Grids (KREM). Not in YASNO: its region list has only Kyiv and Dnipro. Other operators in the oblast were not checked.
 
@@ -42,3 +42,16 @@ DTEK Kyiv Regional Grids (KREM). Not in YASNO: its region list has only Kyiv and
   - **from the Mac it works**: `getStreets` gives 1188 settlements with their streets (790 KB); `getHomeNum` gives a street's houses, each with its queue (`sub_type_reason`: `GPV5.2`) and current outage, and the schedules of all groups;
   - **from the production server: an Incapsula JS challenge** on the first request. We stop there.
 - So the bot itself cannot look an address up. An export from the Mac (as for Volyn) would take one request per street, for the whole oblast thousands of them; not decided.
+
+How it is built:
+
+- Provider and region `krem`, shown as «Київська».
+- **The queue is picked by hand** (owner's decision): `/add` links to DTEK's site, where the user looks the queue up, and shows the 12 queues (`QUEUES_PICKED_BY_HAND` in `providers.py`). No settlement, street or house is asked. The subscription has an empty street, and the queue stands in the building's place («черга 2.1»), so a second queue is a second address and the same one is refused.
+- **Schedules** from the mirror (`adapters/krem_mirror`), one file for all groups. DTEK's hour values become half-hour codes; the possible ones (`maybe`, `mfirst`, `msecond`) become «можливе» 🟡. They are in DTEK's legend but were not seen in a daily schedule, so `has_switching` stays false: no `remind_exact` setting, and a reminder would come before the possible outage.
+- **A frozen mirror is a down source**: `lastUpdated` older than an hour raises `SourceUnavailable`, so `SCHEDULE_STALE` reaches the admin. The file itself would pass for an unchanged schedule. A group missing from a published day is an `ApiSchemaError`, but an unreadable tomorrow does not hide today. A copy older than the one already read (GitHub's caches) is ignored.
+
+Known limits:
+
+- The mirror is someone else's: on 3 December its runs stopped at GitHub's repository size limit, and later its address changed. While it is down, the oblast gets no new schedules.
+- A changed queue is not noticed: `SubqueueChecker` has nobody to ask. The confirmation says so.
+- Emergency shutdowns are only free text in the mirror (`attention`, e.g. «В частині Бучанського району застосовуються екстрені відключення»); the bot does not show them.

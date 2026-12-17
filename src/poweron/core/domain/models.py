@@ -149,7 +149,8 @@ class Subscription:
 
     @property
     def has_switching(self) -> bool:
-        """Only Ternopil publishes possible (switching) outages."""
+        """Only Ternopil publishes possible (switching) outages day to day; Kyiv oblast's legend
+        has them too, but none was seen, so it gets no setting for them."""
         return self.provider == TOE
 
     @property
@@ -214,7 +215,7 @@ class DeliveryTarget:
 
 @dataclass(frozen=True)
 class DayView:
-    """One subqueue's schedule for one day; `published_at` is dateCreate, shown as is."""
+    """One subqueue's schedule for one day; `published_at` is when the source published it."""
 
     cherg_gpv: str
     day: date

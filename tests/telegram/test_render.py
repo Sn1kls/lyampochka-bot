@@ -91,6 +91,25 @@ def test_render_day_lists_kyiv_intervals_with_total_outage() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("queue", "shown"),
+    [
+        ("4.1", "14:16"),  # Ternopil's and Volyn's API: as is, like the oblenergo's site
+        ("voe:6.1", "14:16"),
+        ("loe:3.1", "17:16"),  # real instants: Kyiv time
+        ("hoe:5.1", "17:16"),
+        ("dnem:17.1", "17:16"),
+        ("kem:19.1", "17:16"),
+        ("krem:2.1", "17:16"),
+    ],
+)
+def test_the_publication_time_is_kyiv_time(queue: str, shown: str) -> None:
+    subscription = replace(SUBSCRIPTION, subqueues=(queue,), tracked_subqueues=(queue,))
+    view = DayView(queue, DAY, parse_slots(fixture_slots(), DAY), PUBLISHED, PUBLISHED)
+
+    assert f"· оновлено 17.10 {shown}\n" in render_day(subscription, [view], DAY, NOW)
+
+
 def test_render_day_with_two_queues_has_a_block_per_queue_and_one_note() -> None:
     subscription = replace(SUBSCRIPTION, subqueues=("2.2", "4.1"), tracked_subqueues=("2.2", "4.1"))
     slots = {f"{hour:02d}:{minute:02d}": "0" for hour in range(24) for minute in (0, 30)}
