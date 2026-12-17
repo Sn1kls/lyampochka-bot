@@ -215,7 +215,7 @@ class DeliveryTarget:
 
 @dataclass(frozen=True)
 class DayView:
-    """One subqueue's schedule for one day; `published_at` is dateCreate, shown as is."""
+    """One subqueue's schedule for one day; `published_at` is when the source published it."""
 
     cherg_gpv: str
     day: date

@@ -534,3 +534,8 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 
 - Done: «Київська», schedules from the `outage-data-ua` mirror, the queue picked by hand from 12 buttons. Details in `docs/kyiv-notes.md`.
 - Decisions (owner): the oblast is wanted although it is weaker than the other regions. DTEK's lookup was tried: it answers the Mac and challenges the production server, so the bot cannot use it. An export from the Mac is left for later.
+
+## 2026-12-17: «Оновлено» two hours behind
+
+- Found by the Gemini review: «оновлено 08:37» for a schedule published at 10:37. The database returns UTC, and the message printed it unconverted for every region, though "as is" was decided for Ternopil's `dateCreate` only. Lviv, Dnipropetrovsk and Khmelnytskyi showed it in production.
+- Fix: every region but Ternopil and Volyn (one API, `dateCreate` as on the site) shows Kyiv time. Only this label was wrong, not the schedules or reminders.

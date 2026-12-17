@@ -34,6 +34,8 @@ from poweron.core.domain.providers import (
 from . import texts
 
 STALE_AFTER = timedelta(minutes=30)
+# Their API's `dateCreate` is shown like on the oblenergo's site (docs/api-notes.md).
+PUBLISHED_AS_IS = {TOE, VOE}
 
 STATE_LINES = {
     SlotState.ON: texts.LINE_ON,
@@ -210,9 +212,11 @@ def render_day(
 
 def _queue_block(view: DayView, day: date, now: datetime) -> list[str]:
     """Header, optional stale warning, interval lines and total of one subqueue."""
+    published = view.published_at
+    if provider_of(view.cherg_gpv) not in PUBLISHED_AS_IS:
+        published = published.astimezone(KYIV)
     header = texts.SUBQUEUE_UPDATED.format(
-        subqueue=subqueue_label(view.cherg_gpv),
-        updated=f"{view.published_at:%d.%m %H:%M}",
+        subqueue=subqueue_label(view.cherg_gpv), updated=f"{published:%d.%m %H:%M}"
     )
     outage = _state_duration(view.intervals, SlotState.OFF)
     switching = _state_duration(view.intervals, SlotState.SWITCHING)
