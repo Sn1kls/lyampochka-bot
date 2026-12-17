@@ -112,6 +112,8 @@ PLANNED_WORK = {
     "reason": "Ремонт ПЛ",
 }
 
+SUSPENSION = {"cherg_gpv": "kem:1.1", "day": "2026-08-22", "label": "Дім", "address_count": 2}
+
 
 @pytest.mark.parametrize(
     ("kind", "payload", "start"),
@@ -120,6 +122,11 @@ PLANNED_WORK = {
         ("reminder_on", REMINDER, "🔋 За 15 хв мають ДАТИ світло"),
         ("subqueues_changed", SUBQUEUES, "🔄 Для <b>Дім</b> змінилися черги."),
         ("planned_work", PLANNED_WORK, "🛠 <b>Дім</b>: планові роботи 22.08 з 08:30 до 17:30"),
+        (
+            "schedule_suspended",
+            SUSPENSION,
+            "⚠️ Екстрені відключення · <b>Дім</b>\nГрафік на 22.08 не діє",
+        ),
     ],
 )
 async def test_new_kinds_are_rendered_and_sent(

@@ -119,12 +119,6 @@ class EmergencyOutageSource(Protocol):
         ...
 
 
-class SuspensionSource(Protocol):
-    async def suspended(self, cherg_gpv: str) -> bool:
-        """Whether the operator says no schedule applies to the subqueue now."""
-        ...
-
-
 class CurrentOutageSource(EmergencyOutageSource, PlannedWorkSource, Protocol):
     """A region whose oblenergo lists both kinds of outage."""
 

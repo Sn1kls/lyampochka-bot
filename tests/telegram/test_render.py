@@ -723,9 +723,39 @@ def test_planned_outage_going_on_now_has_its_own_line() -> None:
     )
 
 
-def test_emergency_shutdowns_say_the_schedule_does_not_apply() -> None:
-    outage = CurrentOutage(OutageKind.SUSPENDED, None)
+def test_a_suspended_day_says_the_schedule_does_not_apply() -> None:
+    text = render_day(SUBSCRIPTION, [DayView("4.1#7", DAY, [], PUBLISHED, PUBLISHED)], DAY, NOW)
 
-    assert render_current_outage(outage, NOW) == (
-        "⚠️ <b>Зараз екстрені відключення</b>, графік не діє"
+    assert "⚠️ <b>Екстрені відключення</b>: графік на цей день не діє." in text
+    assert "Відключень не заплановано" not in text
+
+
+def test_next_change_during_emergency_shutdowns() -> None:
+    both = replace(SUBSCRIPTION, subqueues=("2.2", "4.1"), tracked_subqueues=("2.2", "4.1"))
+    event = NextEvent(False, NOW + timedelta(hours=1), NOW + timedelta(hours=1))
+
+    assert render_next(SUBSCRIPTION, [], NOW, ["4.1#7"]) == (
+        "⚠️ <b>Зараз екстрені відключення</b>, графік не діє\n\n"
+        "<b>Дім &lt;&amp;&gt;</b>: коли саме зміниться світло, зараз невідомо."
+    )
+    assert render_next(both, [("2.2", event)], NOW, ["4.1"]).startswith(
+        "⚠️ <b>Зараз екстрені відключення</b>, графік не діє · черга 4.1\n\n<b>Дім"
+    )
+
+
+def test_the_return_of_the_schedule_comes_with_it() -> None:
+    payload = {
+        "cherg_gpv": "kem:1.1",
+        "day": DAY.isoformat(),
+        "label": "Дім",
+        "address_count": 1,
+        "previous": None,
+        "current": [],
+        "added": [],
+        "removed": [],
+        "resumed": True,
+    }
+
+    assert render_update(payload, NOW).startswith(
+        "✅ Графік знову діє.\n\n💡 Оновлення на сьогодні (17.10):"
     )

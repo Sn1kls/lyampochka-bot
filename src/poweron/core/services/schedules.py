@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
 from poweron.core.domain.models import KYIV, DayView, Interval, NextEvent, SlotState, Subscription
-from poweron.core.domain.schedule import merge, parse_slots, sure
+from poweron.core.domain.schedule import SUSPENDED_DAY, merge, parse_slots, sure
 from poweron.core.ports import Repository
 
 
@@ -31,7 +31,7 @@ class Schedules:
         return DayView(
             cherg_gpv=cherg_gpv,
             day=day,
-            intervals=parse_slots(version.slots, day),
+            intervals=[] if version.slots == SUSPENDED_DAY else parse_slots(version.slots, day),
             published_at=version.created_at,
             checked_at=version.fetched_at,
         )

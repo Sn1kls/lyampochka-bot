@@ -12,6 +12,9 @@ SLOT_STATES: Mapping[str, SlotState] = {
     "10": SlotState.SWITCHING,
 }
 SLOT_LENGTH = timedelta(minutes=30)
+# The slots of a day whose schedule does not apply (emergency shutdowns). Stored as a version,
+# it replaces the cancelled schedule for everyone who reads the day.
+SUSPENDED_DAY = {"day": "suspended"}
 
 
 def day_slots(codes: Iterable[str]) -> dict[str, str]:

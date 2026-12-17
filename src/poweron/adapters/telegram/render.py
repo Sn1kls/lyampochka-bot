@@ -234,13 +234,28 @@ def _queue_block(view: DayView, day: date, now: datetime) -> list[str]:
     if now - view.checked_at > STALE_AFTER:
         checked = f"{view.checked_at.astimezone(KYIV):%d.%m %H:%M}"
         block.append(texts.STALE_DATA.format(checked=checked))
+    if view.suspended:
+        return [*block, texts.SUSPENDED_DAY]
     return [*block, _lines(view.intervals, day), total]
 
 
 def render_next(
-    subscription: Subscription, events: Sequence[tuple[str, NextEvent]], now: datetime
+    subscription: Subscription,
+    events: Sequence[tuple[str, NextEvent]],
+    now: datetime,
+    suspended: Sequence[str] = (),
 ) -> str:
+    """`suspended`: the tracked queues whose schedule does not apply today."""
     label = escape(subscription.label)
+    if suspended:
+        partly = len(suspended) < len(subscription.tracked_subqueues)
+        queues = texts.FOR_QUEUE.format(queue=_queue_list(suspended)) if partly else ""
+        rest = (
+            render_next(subscription, events, now)
+            if events
+            else texts.NEXT_SUSPENDED.format(label=label)
+        )
+        return f"{texts.SUSPENDED.format(queues=queues)}\n\n{rest}"
     if not events:
         return texts.NEXT_NONE.format(label=label)
     if len(subscription.tracked_subqueues) == 1:
@@ -279,7 +294,8 @@ def render_update(payload: Mapping[str, Any], now: datetime) -> str:
     day = date.fromisoformat(payload["day"])
     current = _intervals(payload["current"])
     day_name = _day_name(day, now.astimezone(KYIV).date())
-    parts = [texts.UPDATE_TITLE.format(day=day_name, target=_for(payload))]
+    parts = [texts.UPDATE_RESUMED] if payload.get("resumed") else []
+    parts.append(texts.UPDATE_TITLE.format(day=day_name, target=_for(payload)))
     # Messages queued before this key existed have none.
     if stale := payload.get("stale_reminders"):
         starts = [datetime.fromisoformat(start).astimezone(KYIV) for start in stale]
@@ -295,6 +311,11 @@ def render_update(payload: Mapping[str, Any], now: datetime) -> str:
     provider = provider_of(payload["cherg_gpv"])
     parts += [_note(provider), _link(provider)]
     return "\n\n".join(parts)
+
+
+def render_suspension(payload: Mapping[str, Any], now: datetime) -> str:
+    day = _day_name(date.fromisoformat(payload["day"]), now.astimezone(KYIV).date())
+    return texts.SUSPENSION.format(day=day, target=_for(payload))
 
 
 def _for(payload: Mapping[str, Any]) -> str:
@@ -386,8 +407,6 @@ def render_subqueues_changed(payload: Mapping[str, Any]) -> str:
 
 
 def render_current_outage(outage: CurrentOutage, now: datetime) -> str:
-    if outage.work is None:
-        return texts.SUSPENDED
     ends_at = outage.work.ends_at.astimezone(KYIV)
     at = _at(ends_at, f"{ends_at:%H:%M}")
     if ends_at.date() != now.astimezone(KYIV).date():

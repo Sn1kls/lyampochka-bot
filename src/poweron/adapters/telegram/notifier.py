@@ -19,6 +19,7 @@ from .render import (
     render_reminder,
     render_router_reminder,
     render_subqueues_changed,
+    render_suspension,
     render_update,
 )
 
@@ -30,6 +31,8 @@ def _render(kind: str, payload: Mapping[str, Any]) -> str:
     match kind:
         case MessageKind.SCHEDULE_UPDATED:
             return render_update(payload, datetime.now(UTC))
+        case MessageKind.SCHEDULE_SUSPENDED:
+            return render_suspension(payload, datetime.now(UTC))
         case MessageKind.REMINDER_OFF:
             return render_reminder(payload, power_on=False)
         case MessageKind.REMINDER_ON:
