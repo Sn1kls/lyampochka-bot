@@ -87,8 +87,7 @@ class KremMirrorClient:
         """The address is ignored: one file holds every group."""
         fact = await self._fact()
         today = self._now().astimezone(KYIV).date()
-        schedules = []
-        errors: list[ApiSchemaError] = []
+        schedules: list[DaySchedule] = []
         for midnight, groups in sorted(fact.data.items()):
             day = datetime.fromtimestamp(midnight, UTC).astimezone(KYIV).date()
             if not groups or day not in (today, today + timedelta(days=1)):
@@ -96,8 +95,9 @@ class KremMirrorClient:
             try:
                 codes = _codes(f"GPV{plain_subqueue(cherg_gpv)}", day, groups)
             except ApiSchemaError as error:
-                # An unreadable tomorrow must not hide today; nothing usable left is an outage.
-                errors.append(error)
+                # Days go in order: an unreadable tomorrow must not hide the today already read.
+                if not schedules:
+                    raise
                 logger.error("day skipped: %s", error)
                 continue
             schedules.append(
@@ -108,8 +108,6 @@ class KremMirrorClient:
                     slots=day_slots(codes),
                 )
             )
-        if errors and not schedules:
-            raise errors[0]
         return schedules
 
     async def _fact(self) -> _Fact:
@@ -136,7 +134,8 @@ class KremMirrorClient:
         # GitHub's caches may answer with an older copy than the one already read.
         if self._newest is not None and mirror.lastUpdated < self._newest.lastUpdated:
             mirror = self._newest
-        self._newest = mirror
+        if mirror.lastUpdated <= self._now():  # a wrong time ahead would shut out later copies
+            self._newest = mirror
         if self._now() - mirror.lastUpdated > MAX_AGE:
             raise SourceUnavailable(f"krem mirror: not updated since {mirror.lastUpdated}")
         return mirror.fact

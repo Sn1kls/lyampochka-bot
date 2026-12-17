@@ -164,3 +164,32 @@ async def test_an_older_cached_copy_does_not_bring_an_old_schedule_back(
     [second] = await client.fetch_schedules(ADDRESS, "krem:1.1")
 
     assert second.slots == first.slots
+
+
+@respx.mock
+async def test_an_unreadable_today_is_an_error_even_with_a_good_tomorrow(
+    client: KremMirrorClient,
+) -> None:
+    data = with_tomorrow(deepcopy(MIRROR["fact"]["data"][TODAY]))
+    del data["fact"]["data"][TODAY]["GPV1.1"]
+    respx.get(URL).respond(json=data)
+
+    with pytest.raises(ApiSchemaError, match="GPV1.1"):
+        await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+
+@respx.mock
+async def test_a_time_from_the_future_does_not_freeze_the_schedule(
+    client: KremMirrorClient, clock: FakeClock
+) -> None:
+    future = MIRROR | {"lastUpdated": "2026-12-18T12:00:00Z"}
+    changed = with_hours(h5="no")
+    respx.get(URL).mock(
+        side_effect=[httpx.Response(200, json=future), httpx.Response(200, json=changed)]
+    )
+
+    await client.fetch_schedules(ADDRESS, "krem:1.1")
+    await clock.sleep(300)
+    [schedule] = await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    assert schedule.slots["04:00"] == "1"
