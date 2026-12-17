@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
@@ -244,10 +245,20 @@ def day_keyboard(
 def subscription_keyboard(
     action: str, subscriptions: Sequence[Subscription]
 ) -> InlineKeyboardMarkup:
+    """Addresses that share a name also show where they are."""
+    labels = Counter(subscription.label for subscription in subscriptions)
     builder = InlineKeyboardBuilder()
     for subscription in subscriptions:
+        text = subscription.label
+        if labels[text] > 1:
+            text = texts.BUTTON_SAME_LABEL.format(
+                label=text,
+                street=subscription.street_name,
+                building=subscription.address.building_name,
+                city=subscription.city_name,
+            )
         builder.button(
-            text=subscription.label,
+            text=text,
             callback_data=SubscriptionChoice(action=action, subscription_id=subscription.id),
         )
     builder.adjust(1)

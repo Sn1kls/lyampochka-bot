@@ -643,12 +643,58 @@ async def test_removing_an_address_asks_for_confirmation(chat: Chat) -> None:
 
     await chat.say("/remove")
     await chat.press_button("Дім")
-    assert chat.edited_texts()[-1] == texts.REMOVE_CONFIRM.format(label="Дім")
+    assert chat.edited_texts()[-1] == (
+        "Видалити адресу «Дім» (Бережани, вул. Руська, 5)? Це не можна скасувати."
+    )
     assert len(await chat.subscriptions.of_user(user_id)) == 1
 
     await chat.press_button(texts.BUTTON_CANCEL)
     assert chat.edited_texts()[-1] == texts.CANCELLED
     assert len(await chat.subscriptions.of_user(user_id)) == 1
+
+
+async def test_adding_the_same_address_again_names_the_saved_one(chat: Chat) -> None:
+    await add_address(chat, "5")
+    await chat.press_button(texts.BUTTON_SAVE)
+    await chat.subscriptions.rename(1, 1, "Мама <3")
+
+    await add_address(chat, "5")
+    await chat.press_button(texts.BUTTON_SAVE)
+
+    assert chat.sent_texts()[-1] == texts.ALREADY_ADDED.format(label="Мама &lt;3")
+    assert isinstance(chat.last_reply_markup(), ReplyKeyboardMarkup)
+    assert len(await chat.subscriptions.of_user(1)) == 1
+
+
+async def test_addresses_with_the_same_name_are_told_apart_by_the_building(chat: Chat) -> None:
+    await add_address(chat, "5")
+    await chat.press_button(texts.BUTTON_SAVE)
+    await add_address(chat, "96")
+    await chat.press_button(texts.BUTTON_ALL_QUEUES)
+    await chat.press_button(texts.BUTTON_SAVE)
+
+    await chat.say("/remove")
+    assert button_texts(chat.last_reply_markup()) == [
+        ["Дім – вул. Руська, 5, Бережани"],
+        ["Дім – вул. Руська, 96, Бережани"],
+    ]
+
+    await chat.subscriptions.rename(1, 2, "Робота")
+    await chat.say("/remove")
+    assert button_texts(chat.last_reply_markup()) == [["Дім"], ["Робота"]]
+
+
+async def test_the_same_street_and_house_in_two_towns_are_told_apart(chat: Chat) -> None:
+    for query in ("бережани", "бережанка"):
+        await start_city_search(chat, query, "руська", "5")
+        await chat.press_button(texts.BUTTON_SAVE)
+
+    await chat.say("/settings")
+
+    assert button_texts(chat.last_reply_markup()) == [
+        ["Дім – вул. Руська, 5, Бережани"],
+        ["Дім – вул. Руська, 5, Бережанка"],
+    ]
 
 
 async def test_next_offers_the_regions_outages_page(chat: Chat) -> None:

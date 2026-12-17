@@ -100,6 +100,10 @@ ADDED = (
     "Готово! Адресу «{label}» додано. Графік з'явиться за кілька хвилин після першої "
     f"перевірки – тоді натисни «{MENU_SCHEDULE}» внизу."
 )
+ALREADY_ADDED = (
+    "Ця адреса в тебе вже є – «{label}», тож удруге не додаю. "
+    f"Її назва, нагадування й черги – у «{MENU_SETTINGS}»."
+)
 CANCELLED = "Гаразд, скасовано."
 DEFAULT_LABEL = "Дім"
 LABEL_MAX_LENGTH = 40
@@ -108,11 +112,13 @@ NO_SUBSCRIPTIONS = "Адрес ще немає. Додай першу 👇"
 LIST_HEADER = "Твої адреси:"
 LIST_ITEM = "• <b>{label}</b> – {address} ({queues})"
 CHOOSE_SUBSCRIPTION = "Яка адреса?"
+# The city goes last: a phone cuts a long button at its end.
+BUTTON_SAME_LABEL = "{label} – {street}, {building}, {city}"
 CHOOSE_DAY = "На коли?"
 TODAY = "Сьогодні"
 TOMORROW = "Завтра"
 REMOVE_PROMPT = "Яку адресу видалити?"
-REMOVE_CONFIRM = "Видалити адресу «{label}»? Це не можна скасувати."
+REMOVE_CONFIRM = "Видалити адресу «{label}» ({address})? Це не можна скасувати."
 REMOVED = "Адресу видалено."
 ADDRESS_GONE = "Такої адреси вже немає."
 FORGET_CONFIRM = "Видалити всі твої адреси та дані? Це не можна скасувати."

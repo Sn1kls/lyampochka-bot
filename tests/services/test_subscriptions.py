@@ -11,7 +11,11 @@ from poweron.core.domain.models import (
     Street,
     Subscription,
 )
-from poweron.core.services.subscriptions import LastTrackedQueue, Subscriptions
+from poweron.core.services.subscriptions import (
+    AddressAlreadyAdded,
+    LastTrackedQueue,
+    Subscriptions,
+)
 from tests.services.conftest import NOW
 
 TERNOPIL = City(id=1032, name="Тернопіль", otg_name=None)
@@ -124,6 +128,56 @@ async def test_tracked_queues_must_be_a_non_empty_subset(subscriptions: Subscrip
             await subscriptions.add(
                 user_id, "Дім", TERNOPIL, SADOVA, building, ["4.1"], tracked, NOW
             )
+
+
+async def test_the_same_address_is_not_added_twice(subscriptions: Subscriptions) -> None:
+    alice = await subscriptions.register("telegram", "1", "telegram", "1", now=NOW)
+    bob = await subscriptions.register("telegram", "2", "telegram", "2", now=NOW)
+    building = Building(1, "26", "1.1")
+    home = await subscriptions.add(alice, "Дім", TERNOPIL, SADOVA, building, ["1.1"], ["1.1"], NOW)
+
+    with pytest.raises(AddressAlreadyAdded) as refused:
+        await subscriptions.add(alice, "Робота", TERNOPIL, SADOVA, building, ["1.1"], ["1.1"], NOW)
+
+    assert refused.value.existing == home
+    assert await subscriptions.of_user(alice) == [home]
+    await subscriptions.add(bob, "Дім", TERNOPIL, SADOVA, building, ["1.1"], ["1.1"], NOW)
+    assert len(await subscriptions.of_user(bob)) == 1
+
+
+async def test_the_same_address_is_known_after_its_queue_changed(
+    subscriptions: Subscriptions,
+) -> None:
+    user_id = await subscriptions.register("telegram", "1", "telegram", "1", now=NOW)
+    building = Building(1, "26", None)
+    await subscriptions.add(user_id, "Дім", TERNOPIL, SADOVA, building, ["1.1"], ["1.1"], NOW)
+
+    with pytest.raises(AddressAlreadyAdded):
+        await subscriptions.add(user_id, "Дім", TERNOPIL, SADOVA, building, ["3.2"], ["3.2"], NOW)
+
+
+async def test_two_streets_of_one_name_are_different_addresses(
+    subscriptions: Subscriptions,
+) -> None:
+    user_id = await subscriptions.register("telegram", "1", "telegram", "1", now=NOW)
+    building = Building(1, "26", None)
+
+    for street in (Street(10, "вул. Садова"), Street(17, "вул. Садова")):
+        await subscriptions.add(user_id, "Дім", TERNOPIL, street, building, ["1.1"], ["1.1"], NOW)
+
+    assert len(await subscriptions.of_user(user_id)) == 2
+
+
+async def test_catalogue_ids_shared_by_two_regions_are_different_addresses(
+    subscriptions: Subscriptions,
+) -> None:
+    user_id = await subscriptions.register("telegram", "1", "telegram", "1", now=NOW)
+    building = Building(1, "26", None)
+
+    for queue in ("1.1", "voe:1.1"):
+        await subscriptions.add(user_id, "Дім", TERNOPIL, SADOVA, building, [queue], [queue], NOW)
+
+    assert len(await subscriptions.of_user(user_id)) == 2
 
 
 def settings_of(subscription: Subscription) -> tuple[bool, int, int]:

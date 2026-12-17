@@ -3,7 +3,8 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from poweron.core.domain.models import AlertKind, Building, City, Street, Subscription
+from poweron.core.domain.models import Address, AlertKind, Building, City, Street, Subscription
+from poweron.core.domain.providers import provider_of, region_of
 from poweron.core.ports import Repository
 from poweron.core.services.alerts import Alerts
 
@@ -18,6 +19,14 @@ class NoScheduleForAddress(Exception):
 
 class LastTrackedQueue(Exception):
     """An address must keep at least one tracked queue."""
+
+
+class AddressAlreadyAdded(Exception):
+    """The user already has this building."""
+
+    def __init__(self, existing: Subscription) -> None:
+        super().__init__(f"already added as subscription {existing.id}")
+        self.existing = existing
 
 
 class Subscriptions:
@@ -71,6 +80,11 @@ class Subscriptions:
             raise NoScheduleForAddress(building.name)
         if not tracked or not set(tracked) <= set(subqueues):
             raise ValueError("tracked must be a non-empty subset of the building's subqueues")
+        address = Address(city.id, street.id, building.name)
+        region = region_of(provider_of(subqueues[0]))  # regions' catalogue ids overlap
+        for existing in await self._repository.user_subscriptions(user_id):
+            if existing.address == address and region_of(existing.provider) == region:
+                raise AddressAlreadyAdded(existing)
         return await self._repository.add_subscription(
             user_id, label, city, street, building, subqueues, tracked, now
         )
