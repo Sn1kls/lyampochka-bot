@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import date, datetime
 from typing import Any
@@ -507,3 +508,24 @@ async def test_a_building_name_may_hold_a_comma(
     [outage] = await client.emergency_outages(*street_of(ACCIDENTS[0]))
 
     assert outage.affects(building) is affected
+
+
+@respx.mock
+async def test_a_hanging_outage_list_does_not_hold_up_the_schedules(client: LoeClient) -> None:
+    asked, answer = asyncio.Event(), asyncio.Event()
+
+    async def hang(request: httpx.Request) -> httpx.Response:
+        asked.set()
+        await answer.wait()
+        return httpx.Response(200, json=[])
+
+    respx.get(ACCIDENTS_URL).mock(side_effect=hang)
+    mock_items(EMPTY_ITEM, EMPTY_ITEM)
+    outages = asyncio.create_task(client.emergency_outages(186, 1))
+    await asked.wait()
+
+    async with asyncio.timeout(1):
+        assert await client.fetch_schedules(ADDRESS, "loe:1.1") == []
+
+    answer.set()
+    assert await outages == []
