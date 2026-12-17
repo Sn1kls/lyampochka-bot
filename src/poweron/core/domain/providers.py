@@ -30,7 +30,7 @@ VOE_CATALOG_IMPORTED_KEY = VOE_CACHE_PREFIX + "imported"
 # The same for the outages snapshot. Not under "voe:": the weekly catalogue import clears
 # every key with that prefix.
 VOE_OUTAGES_SNAPSHOT_KEY = "voe_outages:snapshot"
-# The Mac sends a snapshot every 15 minutes; one this old means it is asleep or offline.
+# The Mac sends a snapshot every 5 minutes; one this old means it is asleep or offline.
 VOE_OUTAGES_MAX_AGE = timedelta(hours=1)
 
 

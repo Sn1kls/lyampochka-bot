@@ -202,3 +202,16 @@ async def test_a_source_down_for_an_hour_reaches_the_admin(repository: SqlReposi
     [(kind, details)] = alerter.alerts
     assert kind is AlertKind.SIDE_API_DOWN
     assert "loe" in details
+
+
+async def test_a_pass_asks_only_the_regions_it_is_for(repository: SqlRepository) -> None:
+    await live_at(repository, "4.1")
+    await live_at(repository, "voe:6.1", chat_id="2")
+    ternopil, volyn = FakeOutages(), FakeOutages()
+
+    await OutagePushes(repository, {TOE: ternopil, VOE: volyn}).check(
+        NOW, providers=lambda provider: provider != TOE
+    )
+
+    assert ternopil.calls == []
+    assert len(await messages(repository)) == 1

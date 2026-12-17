@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Volyn outages every 15 minutes while the Mac is awake. Installed by `make install-volyn-sync`. -->
+<!-- Volyn outages every 5 minutes while the Mac is awake. Installed by `make install-volyn-sync`. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
@@ -18,7 +18,7 @@
         <string>__TARGET__</string>
     </dict>
     <key>StartInterval</key>
-    <integer>900</integer>
+    <integer>300</integer>
     <key>RunAtLoad</key>
     <true/>
     <key>StandardOutPath</key>

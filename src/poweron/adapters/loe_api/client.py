@@ -103,13 +103,17 @@ class LoeClient:
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        self._http = PacedHttp(
-            httpx.AsyncClient(
-                headers={"User-Agent": f"poweron-bot/{version('poweron')} (personal use)"},
-                timeout=30,
-            ),
-            monotonic,
-            sleep,
+        # One per host: a hanging outage list must not hold up the schedules, which come first.
+        self._http, self._power_http = (
+            PacedHttp(
+                httpx.AsyncClient(
+                    headers={"User-Agent": f"poweron-bot/{version('poweron')} (personal use)"},
+                    timeout=30,
+                ),
+                monotonic,
+                sleep,
+            )
+            for _ in (CONTENT_API, POWER_API)
         )
         self._now = now
         self._monotonic = monotonic
@@ -124,6 +128,7 @@ class LoeClient:
 
     async def aclose(self) -> None:
         await self._http.aclose()
+        await self._power_http.aclose()
 
     async def cities(self) -> list[City]:
         cities = await self._list("pw_cities", {"otg.id": ""}, _CITIES)
@@ -296,7 +301,7 @@ class LoeClient:
     async def _list[Model](
         self, endpoint: str, params: dict[str, Any], adapter: TypeAdapter[list[Model]]
     ) -> list[Model]:
-        response = await self._http.get(
+        response = await self._power_http.get(
             f"{POWER_API}/{endpoint}",
             {"pagination": "false"} | params,
             {"Accept": "application/ld+json"},
