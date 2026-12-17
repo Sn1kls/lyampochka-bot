@@ -1,0 +1,44 @@
+# Kyiv: research notes
+
+Status: **the city is built** (2026-12-17, branch `feature/kyiv`). The oblast is researched, not built.
+
+## Kyiv city
+
+YASNO's public API, the one Dnipropetrovsk uses (`docs/dnipro-notes.md` has the format, the limits and the endpoints), region `25` «Київ», one operator: `902`, DTEK Kyiv Grids. Checked on 2026-12-17 with `scripts/probe_kyiv.py`.
+
+- **Schedules**: 60 groups `1.1` … `60.1` in one 27 KB answer, on the 30-minute grid. The production server gets it (200, JSON). The catalogue was checked from the Mac only.
+- **No city level**: `hasCities` is false, `cities` answers `[]`, and `streets`, `houses` and `group` work without `cityId`.
+- Inputs of one house can be in different groups: Khreshchatyk 4 is in `1.1` and `20.1`.
+- Names carry the district when they repeat: «вул. Шевченка Тараса (Троєщина)». Surnames come first («Українки Лесі»), with a few exceptions («майдан Лесі Українки»).
+- `www.dtek-kem.com.ua` (DTEK's own site) is behind a bot check; the bot only links to it.
+
+How it is built:
+
+- Provider and region `kem`, shown as «Київ (місто)», since the oblast will be a button of its own.
+- `YasnoClient` takes a `YasnoRegion`. `KYIV_REGION` has one operator, so its item ids are YASNO's own, and an `only_city`, so no `cityId` is sent. Both clients share one `PacedHttp`: one host, one request a second.
+- `Catalog.only_city`: `/add` goes from the region button straight to the street.
+- A two-word street is searched in both word orders, and `Catalog` accepts the typed words in any order. This is one more request per operator, for Dnipropetrovsk too.
+
+Known limits:
+
+- Names of three or more words are searched only as typed: «Гетьмана Павла Скоропадського» misses «Скоропадського Павла Гетьмана»; the surname alone finds it.
+- A street type typed in full («бульвар Шевченка») finds nothing, as everywhere: only short prefixes are dropped.
+- The rest as for Dnipropetrovsk: 20 items per search, no outages by building, no planned works, `EmergencyShutdowns` not seen live.
+
+## Kyiv oblast (not built)
+
+DTEK Kyiv Regional Grids (KREM). Not in YASNO: its region list has only Kyiv and Dnipro. Other operators in the oblast were not checked.
+
+| Source | Schedules | Address → queue | State on 2026-12-17 |
+|---|---|---|---|
+| `www.dtek-krem.com.ua/ua/shutdowns` | yes | yes | an Incapsula JS challenge for the Mac and the production server |
+| `POST www.dtek-krem.com.ua/ua/ajax` | yes | yes | the Mac only, see below |
+| `github.com/uapowerguardkit/outage-data-ua`, `data/kyiv-region.json` | yes, 12 groups `GPV1.1` … `GPV6.2`, a commit about every 5 min | no | works; its Kyiv city file matched YASNO in all 60 groups that day. It reads DTEK's site with a headless browser, i.e. passes the challenge we do not |
+
+`/ua/ajax` on 2026-12-17:
+
+- A bare `curl/8` POST got Incapsula's «Request unsuccessful» from the Mac and from the production server.
+- With the bot's own User-Agent, the page's `X-Requested-With`, `Origin` and `Referer`, cookies kept and a CSRF token built from the `_csrf-dtek-krem` cookie (the first POST answers 400 and sets it), as the Home Assistant integration `NetZhizni/ha-dtek-krem-outages` does:
+  - **from the Mac it works**: `getStreets` gives 1188 settlements with their streets (790 KB); `getHomeNum` gives a street's houses, each with its queue (`sub_type_reason`: `GPV5.2`) and current outage, and the schedules of all groups;
+  - **from the production server: an Incapsula JS challenge** on the first request. We stop there.
+- So the bot itself cannot look an address up. An export from the Mac (as for Volyn) would take one request per street, for the whole oblast thousands of them; not decided.

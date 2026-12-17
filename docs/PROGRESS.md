@@ -521,3 +521,11 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - Fix: `Subscriptions.add` raises `AddressAlreadyAdded` for a building the user already has (same region, city, street and building), and the bot names the saved one. Buttons of addresses that share a name add the street, building and city; the removal question always shows the full address.
 - Duplicates saved earlier stay: users remove them themselves. Two buttons of such exact copies still read the same, and either one is safe to remove.
 - Known limit: a Dnipropetrovsk street id is made of both operators' ids, so a street that one operator's cut-off answer missed gets another id, and its building can still be added twice. Comparing street names instead would refuse a real second street of the same name.
+
+## 2026-12-17: Kyiv city
+
+- Asked for: Kyiv and the oblast. Research in `docs/kyiv-notes.md`.
+- Done: «Київ (місто)» through YASNO's API, as Dnipropetrovsk. `YasnoClient` takes a region, `/add` skips the city question, the two clients share one request a second.
+- Found on the way: «Тараса Шевченка» found nothing and «Лесі Українки» missed the boulevard, because YASNO lists the surname first. Two-word streets are now searched in both orders, and `Catalog` matches the typed words in any order (every region). A searched catalogue (YASNO) no longer picks an exactly typed street when others matched too: the type, the district or the word order may be the user's real difference.
+- `/status` puts queues in the same state on one line: with Kyiv's 60 queues a line each would outgrow a Telegram message.
+- The oblast: its schedules are in a public mirror; the address → queue lookup is only on DTEK's site, which answers the Mac but challenges the production server.

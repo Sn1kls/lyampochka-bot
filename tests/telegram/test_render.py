@@ -534,8 +534,7 @@ def test_status_lists_the_regions_in_alphabetical_order() -> None:
         "\n<b>Волинська</b>\n"
         "6.1: опитано 17.10 17:15, графіків ще немає\n"
         "\n<b>Дніпропетровська</b>\n"
-        "17.1 (ДТЕК): опитано 17.10 17:15, графіків ще немає\n"
-        "1.2 (ЦЕК): опитано 17.10 17:15, графіків ще немає\n"
+        "17.1 (ДТЕК), 1.2 (ЦЕК): опитано 17.10 17:15, графіків ще немає\n"
         "\n<b>Львівська</b>\n"
         "3.1: опитано 17.10 17:15, останній графік на 17.10\n"
         "\n<b>Тернопільська</b>\n"
@@ -545,7 +544,13 @@ def test_status_lists_the_regions_in_alphabetical_order() -> None:
 
 @pytest.mark.parametrize(
     ("cherg_gpv", "name"),
-    [("4.1", "4.1"), ("voe:6.1", "6.1"), ("dnem:17.1", "17.1 (ДТЕК)"), ("cek:1.2", "1.2 (ЦЕК)")],
+    [
+        ("4.1", "4.1"),
+        ("voe:6.1", "6.1"),
+        ("dnem:17.1", "17.1 (ДТЕК)"),
+        ("cek:1.2", "1.2 (ЦЕК)"),
+        ("kem:19.1", "19.1"),
+    ],
 )
 def test_a_dnipropetrovsk_queue_names_its_operator(cherg_gpv: str, name: str) -> None:
     assert queue_name(cherg_gpv) == name
@@ -576,6 +581,26 @@ def test_status_separates_the_last_poll_from_the_last_schedule() -> None:
         "⚠️ 2.2: опитано 17.10 17:04, графіків ще немає\n"
         "⚠️ 1.1: ще не опитувалась"
     )
+
+
+def test_status_with_every_queue_followed_fits_one_message() -> None:
+    queues = [f"kem:{group}.1" for group in range(1, 61)]
+    for prefix in ("", "voe:", "loe:", "hoe:", "cek:"):
+        queues += [f"{prefix}{group}.{half}" for group in range(1, 7) for half in (1, 2)]
+    queues += [f"dnem:{group}.1" for group in range(1, 19)]
+    report = StatusReport(
+        version="0.1.0",
+        users=1,
+        subscriptions=len(queues),
+        pending_messages=0,
+        subqueues=tuple(
+            SubqueueStatus(queue, NOW - timedelta(minutes=5), date(2026, 10, 17))
+            for queue in queues
+        ),
+        stale_after=timedelta(minutes=15),
+    )
+
+    assert len(render_status(report, NOW)) < 4096  # Telegram's limit
 
 
 def test_status_stale_threshold_comes_from_the_report() -> None:

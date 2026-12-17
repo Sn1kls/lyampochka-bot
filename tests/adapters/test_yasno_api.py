@@ -1,10 +1,11 @@
 from collections.abc import AsyncIterator
 from datetime import date, datetime
 
+import httpx
 import pytest
 import respx
 
-from poweron.adapters.yasno_api.client import PAIR_BASE, YasnoClient
+from poweron.adapters.yasno_api.client import KYIV_REGION, PAIR_BASE, YasnoClient
 from poweron.core.domain.models import KYIV, Address
 from poweron.core.ports import ApiSchemaError, SourceUnavailable
 from tests.conftest import load_fixture
@@ -357,3 +358,87 @@ async def test_a_house_missing_from_a_cut_off_answer_is_unknown(client: YasnoCli
 
     with pytest.raises(SourceUnavailable):
         await client.building_subqueues(DNIPRO, STREET, "1")
+
+
+KYIV_SCHEDULE = load_fixture("yasno_planned_outages_902.json")
+KHRESHCHATYK = 906
+
+
+@pytest.fixture
+async def kyiv_client(clock: FakeClock) -> AsyncIterator[YasnoClient]:
+    yasno_client = YasnoClient(
+        KYIV_REGION,
+        now=lambda: datetime(2026, 12, 17, 12, 0, tzinfo=KYIV),
+        monotonic=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    yield yasno_client
+    await yasno_client.aclose()
+
+
+@respx.mock
+async def test_todays_schedule_of_a_kyiv_group(kyiv_client: YasnoClient) -> None:
+    respx.get(f"{API}/regions/25/dsos/902/planned-outages").respond(json=KYIV_SCHEDULE)
+
+    [schedule] = await kyiv_client.fetch_schedules(ADDRESS, "kem:19.1")
+
+    assert (schedule.cherg_gpv, schedule.day) == ("kem:19.1", date(2026, 12, 17))
+    assert blocks("".join(schedule.slots.values())) == [
+        ("02:00", "05:30"),
+        ("10:30", "17:30"),
+        ("21:00", "24:00"),
+    ]
+
+
+@respx.mock
+async def test_a_kyiv_house_is_found_without_a_city_level(kyiv_client: YasnoClient) -> None:
+    """YASNO has no cities in this region: the calls carry no cityId."""
+    streets = respx.get(f"{ADDRESSES}/streets", params={"regionId": "25", "dsoId": "902"})
+    streets.respond(json=load_fixture("yasno_streets_902.json"))
+    houses = respx.get(f"{ADDRESSES}/houses", params={"dsoId": "902", "streetId": KHRESHCHATYK})
+    houses.respond(json=load_fixture("yasno_houses_902.json"))
+    group = respx.get(f"{ADDRESSES}/group", params={"dsoId": "902", "streetId": KHRESHCHATYK})
+    group.mock(
+        side_effect=lambda request: httpx.Response(
+            200,
+            # House 4 has two inputs in different groups.
+            json={"group": 1 if request.url.params["houseId"] == "47293" else 20, "subgroup": 1},
+        )
+    )
+
+    [city] = await kyiv_client.cities()
+    [street] = await kyiv_client.search_streets(city.id, "Хрещатик")
+    buildings = await kyiv_client.search_buildings(city.id, street.id, "4")
+    queues = await kyiv_client.building_subqueues(city.id, street.id, "4")
+
+    assert (city.name, street.name) == ("м. Київ", "вул. Хрещатик")
+    assert "4" in [building.name for building in buildings]
+    assert queues == ["kem:1.1", "kem:20.1"]
+    calls = [call.request.url.params for route in (streets, houses, group) for call in route.calls]
+    assert calls and not any("cityId" in params for params in calls)
+
+
+@respx.mock
+async def test_a_persons_name_is_searched_in_both_word_orders(kyiv_client: YasnoClient) -> None:
+    """People type «Лесі Українки», YASNO lists «Українки Лесі» and matches a plain substring."""
+    typed = {"id": 2371, "value": "майдан Лесі Українки"}
+    listed = {"id": 12, "value": "бул. Українки Лесі"}
+    respx.get(f"{ADDRESSES}/streets", params={"query": "лесі українки"}).respond(json=[typed])
+    respx.get(f"{ADDRESSES}/streets", params={"query": "українки лесі"}).respond(
+        json=[listed, typed]
+    )
+
+    streets = await kyiv_client.search_streets(1, "Лесі Українки")
+
+    assert [street.id for street in streets] == [2371, 12]
+
+
+@respx.mock
+async def test_a_failed_second_word_order_is_an_error(kyiv_client: YasnoClient) -> None:
+    """A shortened list would look complete and hide a namesake or an operator."""
+    found = [{"id": 7, "value": "вул. Велика Васильківська"}]
+    respx.get(f"{ADDRESSES}/streets", params={"query": "велика васильківська"}).respond(json=found)
+    respx.get(f"{ADDRESSES}/streets", params={"query": "васильківська велика"}).respond(503)
+
+    with pytest.raises(SourceUnavailable):
+        await kyiv_client.search_streets(1, "Велика Васильківська")

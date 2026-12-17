@@ -10,13 +10,15 @@ TOE = "toe"
 VOE = "voe"
 LOE = "loe"
 HOE = "hoe"
+KEM = "kem"  # Kyiv city; the oblast has another operator
 # Dnipropetrovsk oblast has two operators whose group names collide, so each is a provider.
 DNEM = "dnem"
 CEK = "cek"
 # The region button and catalogue shared by both Dnipropetrovsk operators.
 DNIPRO = "dnipro"
-# catalog_cache keys of YASNO's merged city list.
+# catalog_cache keys of YASNO's merged city list (Dnipropetrovsk).
 YASNO_CACHE_PREFIX = "yasno:"
+KEM_CACHE_PREFIX = "kem:"
 LOE_CACHE_PREFIX = "loe:"
 # catalog_cache keys of the Khmelnytskyi houses lists (settlements and streets are searched).
 HOE_CACHE_PREFIX = "hoe:"
