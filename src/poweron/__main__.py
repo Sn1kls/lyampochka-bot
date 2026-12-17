@@ -19,7 +19,7 @@ from poweron.adapters.telegram.bot import build_dispatcher, create_bot
 from poweron.adapters.telegram.notifier import TelegramNotifier
 from poweron.adapters.toe_api.client import ToeClient
 from poweron.adapters.voe_api.client import VoeClient
-from poweron.adapters.yasno_api.client import YasnoClient
+from poweron.adapters.yasno_api.client import KYIV_CITY, KYIV_REGION, YasnoClient
 from poweron.config import Settings
 from poweron.core.domain.models import AlertKind
 from poweron.core.domain.providers import (
@@ -28,6 +28,8 @@ from poweron.core.domain.providers import (
     DNIPRO,
     HOE,
     HOE_CACHE_PREFIX,
+    KEM,
+    KEM_CACHE_PREFIX,
     LOE,
     LOE_CACHE_PREFIX,
     TOE,
@@ -97,6 +99,7 @@ async def run(role: str, settings: Settings) -> None:
             await alerts.send(AlertKind.SCHEDULE_SUSPENDED, details)
 
     yasno_client = YasnoClient(on_suspended=report_suspended)
+    kyiv_client = YasnoClient(KYIV_REGION, on_suspended=report_suspended, http=yasno_client.http)
     heartbeat = (
         None
         if settings.healthcheck_url is None
@@ -115,6 +118,12 @@ async def run(role: str, settings: Settings) -> None:
                         LOE: Catalog(repository, loe_client, cache_prefix=LOE_CACHE_PREFIX),
                         HOE: Catalog(repository, hoe_client, cache_prefix=HOE_CACHE_PREFIX),
                         DNIPRO: Catalog(repository, yasno_client, cache_prefix=YASNO_CACHE_PREFIX),
+                        KEM: Catalog(
+                            repository,
+                            kyiv_client,
+                            cache_prefix=KEM_CACHE_PREFIX,
+                            only_city=KYIV_CITY,
+                        ),
                     },
                     Schedules(repository),
                     Feedback(repository),
@@ -126,7 +135,7 @@ async def run(role: str, settings: Settings) -> None:
                     admin_chat_id=settings.admin_chat_id,
                     outages=CurrentOutages(
                         {TOE: toe_client, VOE: VoeOutages(engine)},
-                        suspensions={DNEM: yasno_client, CEK: yasno_client},
+                        suspensions={DNEM: yasno_client, CEK: yasno_client, KEM: kyiv_client},
                     ),
                     router_pilot=settings.router_pilot,
                 )
@@ -148,6 +157,7 @@ async def run(role: str, settings: Settings) -> None:
                                     HOE: hoe_client,
                                     DNEM: yasno_client,
                                     CEK: yasno_client,
+                                    KEM: kyiv_client,
                                 }
                             ),
                             alerts,
@@ -164,6 +174,7 @@ async def run(role: str, settings: Settings) -> None:
                                 HOE: hoe_client,
                                 DNEM: yasno_client,
                                 CEK: yasno_client,
+                                KEM: kyiv_client,
                             },
                             alerts,
                         ),

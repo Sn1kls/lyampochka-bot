@@ -24,8 +24,13 @@ class Catalog:
         source: CatalogSource | SearchCatalogSource | StreetSearchCatalogSource,
         *,
         cache_prefix: str = "",
+        only_city: City | None = None,
     ) -> None:
-        """`cache_prefix` keeps each oblenergo's cached lists apart (their ids overlap)."""
+        """`cache_prefix` keeps each oblenergo's cached lists apart (their ids overlap).
+
+        `only_city` is set for a region that is one city: nobody needs to be asked for it.
+        """
+        self.only_city = only_city
         self._repository = repository
         self._source = source
         # Decided once: a source lists everything, searches everything, or searches settlements
@@ -138,13 +143,14 @@ def _search[Item: (City, Street)](items: list[Item], query: str) -> list[Item]:
     if not wanted:
         return []
     words = set(wanted.split())
-    matches = [(normalise(item.name), item) for item in items]
-    # Or every word of the name was typed: «Степана Бандери» finds Volyn's «Бандери».
-    matches = [
-        match
-        for match in matches
-        if wanted in match[0] or match[0] and set(match[0].split()) <= words
-    ]
+    matches = []
+    for item in items:
+        name = normalise(item.name)
+        name_words = set(name.split())
+        # In any order: «Лесі Українки» finds Kyiv's «Українки Лесі».
+        # Or every word of the name was typed: «Степана Бандери» finds Volyn's «Бандери».
+        if all(word in name for word in words) or name_words and name_words <= words:
+            matches.append((name, item))
     matches.sort(key=lambda match: (not match[0].startswith(wanted), match[0]))
     return [item for _, item in matches]
 

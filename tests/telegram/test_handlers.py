@@ -45,7 +45,7 @@ from poweron.core.domain.models import (
     Street,
     Subscription,
 )
-from poweron.core.domain.providers import DNIPRO, LOE, TOE, VOE
+from poweron.core.domain.providers import DNIPRO, KEM, LOE, TOE, VOE
 from poweron.core.services.alerts import Alerts
 from poweron.core.services.catalog import Catalog
 from poweron.core.services.current_outages import CurrentOutages
@@ -135,6 +135,29 @@ class FakeDniproSource:
         self, city_id: int, street_id: int, building_name: str
     ) -> list[str]:
         return self.houses[building_name]
+
+
+class FakeKyivSource:
+    """One city, like YASNO's Kyiv."""
+
+    async def cities(self) -> list[City]:
+        raise AssertionError("the only city is known, nobody asks for it")
+
+    async def search_streets(self, city_id: int, query: str) -> list[Street]:
+        if query == "Хрещатик":
+            return [Street(906, "вул. Хрещатик")]
+        return [
+            Street(1334, "бул. Шевченка Тараса"),
+            Street(7, "просп. Тараса Шевченка"),
+        ]
+
+    async def search_buildings(self, city_id: int, street_id: int, query: str) -> list[Building]:
+        return [Building(4, "4", None)]
+
+    async def building_subqueues(
+        self, city_id: int, street_id: int, building_name: str
+    ) -> list[str]:
+        return ["kem:20.1"]
 
 
 class RecordingSession(BaseSession):
@@ -244,6 +267,12 @@ class Chat:
                 VOE: Catalog(repository, FakeVolynSource(), cache_prefix="voe:"),
                 LOE: Catalog(repository, FakeLvivSource(), cache_prefix="loe:"),
                 DNIPRO: Catalog(repository, FakeDniproSource(), cache_prefix="yasno:"),
+                KEM: Catalog(
+                    repository,
+                    FakeKyivSource(),
+                    cache_prefix="kem:",
+                    only_city=City(1, "м. Київ", None),
+                ),
             },
             Schedules(repository),
             feedback or Feedback(repository),
@@ -1244,3 +1273,39 @@ async def test_a_dnipro_house_outside_the_schedules_is_refused(chat: Chat) -> No
     assert chat.sent_texts()[-1] == texts.NO_SCHEDULE_FOR_ADDRESS.format(
         address="м. Дніпро, вул. Братів Горобців, 12А"
     )
+
+
+async def test_kyiv_goes_straight_to_the_street(chat: Chat) -> None:
+    await chat.say("/start")
+    await chat.say("/add")
+    await chat.press_button("Київ (місто)")
+
+    assert chat.edited_texts()[-1] == texts.ASK_STREET.format(city="м. Київ")
+
+    await chat.say("Хрещатик")
+    await chat.say("4")
+    await chat.press_button(texts.BUTTON_SAVE)
+
+    [home] = await chat.subscriptions.of_user(1)
+    assert (home.city_name, home.street_name, home.address.building_name, home.subqueues) == (
+        "м. Київ",
+        "вул. Хрещатик",
+        "4",
+        ("kem:20.1",),
+    )
+
+
+@pytest.mark.parametrize("typed", ["вул. Шевченка Тараса", "вул. Тараса Шевченка"])
+async def test_a_searched_street_with_namesakes_is_never_picked_for_the_user(
+    chat: Chat, typed: str
+) -> None:
+    await chat.say("/start")
+    await chat.say("/add")
+    await chat.press_button("Київ (місто)")
+    await chat.say(typed)
+
+    assert chat.sent_texts()[-1] == texts.CHOOSE_STREET
+    assert sorted(button_texts(chat.last_reply_markup())[:2]) == [
+        ["бул. Шевченка Тараса"],
+        ["просп. Тараса Шевченка"],
+    ]

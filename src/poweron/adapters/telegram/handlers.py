@@ -742,6 +742,9 @@ async def pick_region(
         await alert(callback, texts.STALE_BUTTON)
         return
     await state.update_data(provider=callback_data.provider)
+    if (city := catalogs[callback_data.provider].only_city) is not None:
+        await _choose_city(callback, state, asdict(city))
+        return
     await state.set_state(AddFlow.city)
     await _respond(callback, texts.ASK_CITY)
 
@@ -878,7 +881,10 @@ async def search_street(
     city = (await state.get_data())["city"]
     streets = await catalog.find_streets(city["id"], message.text or "", _now())
     exact = find_by_name(streets, message.text or "")
-    if exact is not None:
+    # A searched catalogue has namesakes told apart only by type, district or word order, and
+    # its answer may be cut off, so the user picks.
+    ambiguous = catalog.asks_building_number and len(streets) > 1
+    if exact is not None and not ambiguous:
         await _choose_street(message, state, catalog, city, asdict(exact))
     elif streets:
         await _offer(message, state, "street", streets, texts.CHOOSE_STREET)

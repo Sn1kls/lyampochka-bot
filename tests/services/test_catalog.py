@@ -287,6 +287,22 @@ async def test_streets_are_searched_live_every_time(
     assert search_source.street_queries == ["Садова", "Садова"]
 
 
+def test_a_street_is_found_by_a_shortened_name_in_any_order() -> None:
+    boulevard = Street(1, "бул. Українки Лесі")
+
+    assert _search([boulevard, STREETS[0]], "Лес Українки") == [boulevard]
+
+
+def test_a_street_is_found_by_its_words_in_any_order() -> None:
+    boulevard = Street(1, "бул. Українки Лесі")
+    troieshchyna = Street(2, "вул. Українки Лесі (Троєщина)")
+
+    assert _search([boulevard, troieshchyna, STREETS[0]], "Лесі Українки") == [
+        boulevard,
+        troieshchyna,
+    ]
+
+
 async def test_searched_buildings_are_in_house_number_order(search_catalog: Catalog) -> None:
     buildings = await search_catalog.find_buildings(1, 2, "1", NOW)
 

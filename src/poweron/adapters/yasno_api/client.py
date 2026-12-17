@@ -4,7 +4,7 @@ import re
 import time
 import zlib
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from importlib.metadata import version
@@ -18,6 +18,7 @@ from poweron.core.domain.models import KYIV, Address, Building, City, DaySchedul
 from poweron.core.domain.providers import (
     CEK,
     DNEM,
+    KEM,
     plain_subqueue,
     provider_of,
     scoped_subqueue,
@@ -27,8 +28,6 @@ from poweron.core.domain.text import LATIN_LOOKALIKES, TYPE_PREFIX, normalise
 from poweron.core.ports import ApiSchemaError, SourceError, SourceUnavailable
 
 API = "https://app.yasno.ua/api/blackout-service/public/shutdowns"
-REGION_ID = 3  # «Дніпро» in YASNO's region list: the whole oblast
-DSO_IDS = {DNEM: 301, CEK: 303}
 CACHE_SECONDS = 60.0
 SLOT_MINUTES = 30
 DAY_MINUTES = 24 * 60
@@ -86,19 +85,38 @@ class _Group(BaseModel):
 _SCHEDULE = TypeAdapter(dict[str, _Group])
 
 
+@dataclass(frozen=True)
+class YasnoRegion:
+    """An item of YASNO's region list and the operators ("dsos") in it."""
+
+    id: int
+    dso_ids: Mapping[str, int]  # provider → operator; the first one's spelling of a name wins
+    only_city: City | None = None  # a region that is one city: YASNO takes no cityId there
+
+
+DNIPRO_REGION = YasnoRegion(3, {DNEM: 301, CEK: 303})  # «Дніпро» is the whole oblast
+KYIV_CITY = City(id=1, name="м. Київ", otg_name=None)  # the id is ours
+KYIV_REGION = YasnoRegion(25, {KEM: 902}, KYIV_CITY)
+
+
 class YasnoClient:
-    """Both Dnipropetrovsk operators (DTEK DnEM and CEK) through YASNO's public API."""
+    """The operators of one region through YASNO's public API."""
 
     def __init__(
         self,
+        region: YasnoRegion = DNIPRO_REGION,
         *,
         now: Callable[[], datetime] = lambda: datetime.now(KYIV),
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         on_suspended: Callable[[str], Awaitable[None]] | None = None,
+        http: PacedHttp | None = None,
     ) -> None:
-        """`on_suspended` hears of an operator's emergency shutdowns once a day (the admin)."""
-        self._http = PacedHttp(
+        """`on_suspended` hears of an operator's emergency shutdowns once a day (the admin).
+
+        `http` is another region's: YASNO is one host, so its clients share the pace.
+        """
+        self.http = http or PacedHttp(
             httpx.AsyncClient(
                 headers={"User-Agent": f"poweron-bot/{version('poweron')} (personal use)"},
                 timeout=30,
@@ -106,6 +124,7 @@ class YasnoClient:
             monotonic,
             sleep,
         )
+        self._region = region
         self._now = now
         self._monotonic = monotonic
         self._cache_lock = asyncio.Lock()
@@ -118,7 +137,7 @@ class YasnoClient:
         self._houses_cache: dict[tuple[str, int, int, str], tuple[float, list[_Named]]] = {}
 
     async def aclose(self) -> None:
-        await self._http.aclose()
+        await self.http.aclose()
 
     async def fetch_schedules(self, address: Address, cherg_gpv: str) -> list[DaySchedule]:
         """The address is ignored: the operator's answer holds every group."""
@@ -166,23 +185,33 @@ class YasnoClient:
         )
 
     async def cities(self) -> list[City]:
+        if self._region.only_city is not None:
+            return [self._region.only_city]
         named = {
             provider: await self._addresses("cities", provider, {"query": ""})
-            for provider in DSO_IDS
+            for provider in self._region.dso_ids
         }
-        return [City(id=item_id, name=name, otg_name=None) for item_id, name in _merge(named)]
+        return [City(id=item_id, name=name, otg_name=None) for item_id, name in self._merge(named)]
 
     async def search_streets(self, city_id: int, query: str) -> list[Street]:
         query = _query(query)
         if len(query) < MIN_STREET_QUERY:
             return []
         named = {
-            provider: await self._addresses(
-                "streets", provider, {"cityId": provider_city, "query": query}
-            )
-            for provider, provider_city in _unpair(city_id).items()
+            provider: await self._provider_streets(provider, city_id, query)
+            for provider in self._unpair(city_id)
         }
-        return [Street(id=item_id, name=name) for item_id, name in _merge(named)]
+        return [Street(id=item_id, name=name) for item_id, name in self._merge(named)]
+
+    async def _provider_streets(self, provider: str, city_id: int, query: str) -> list[_Named]:
+        city = self._city_param(provider, city_id)
+        found = await self._addresses("streets", provider, city | {"query": query})
+        words = query.split()
+        if len(words) == 2:  # YASNO lists «Українки Лесі», people type «Лесі Українки»
+            swapped = f"{words[1]} {words[0]}"
+            # A failure here is an error: a shortened list would hide namesakes and operators.
+            found += await self._addresses("streets", provider, city | {"query": swapped})
+        return list({street.id: street for street in found}.values())
 
     async def search_buildings(self, city_id: int, street_id: int, query: str) -> list[Building]:
         """Every input of a house is one building; its queues are asked once it is picked."""
@@ -195,22 +224,22 @@ class YasnoClient:
     async def building_subqueues(
         self, city_id: int, street_id: int, building_name: str
     ) -> list[str]:
-        cities, streets = _unpair(city_id), _unpair(street_id)
+        streets = self._unpair(street_id)
         wanted = normalise(building_name)
         subqueues = set()
         houses = await self._houses(city_id, street_id, building_name)
         for provider, house in houses:
             if normalise(_house_name(house)) != wanted:
                 continue
-            response = await self._http.get(
+            response = await self.http.get(
                 f"{API}/addresses/v2/group",
                 {
-                    "regionId": REGION_ID,
-                    "dsoId": DSO_IDS[provider],
-                    "cityId": cities[provider],
+                    "regionId": self._region.id,
+                    "dsoId": self._region.dso_ids[provider],
                     "streetId": streets[provider],
                     "houseId": house.id,
-                },
+                }
+                | self._city_param(provider, city_id),
                 {"Accept": "application/json"},
                 json=True,
             )
@@ -224,19 +253,19 @@ class YasnoClient:
         return sorted(subqueues)
 
     async def _houses(self, city_id: int, street_id: int, query: str) -> list[tuple[str, _Named]]:
-        cities = _unpair(city_id)
         found = []
         now = self._monotonic()
         self._houses_cache = {
             key: cached for key, cached in self._houses_cache.items() if now < cached[0]
         }
-        for provider, provider_street in _unpair(street_id).items():
-            key = (provider, cities[provider], provider_street, _query(query))
+        for provider, provider_street in self._unpair(street_id).items():
+            key = (provider, city_id, provider_street, _query(query))
             if (cached := self._houses_cache.get(key)) is None:
                 houses = await self._addresses(
                     "houses",
                     provider,
-                    {"cityId": key[1], "streetId": key[2], "query": key[3]},
+                    self._city_param(provider, city_id)
+                    | {"streetId": provider_street, "query": key[3]},
                 )
                 cached = (now + CACHE_SECONDS, houses)
                 self._houses_cache[key] = cached
@@ -246,13 +275,54 @@ class YasnoClient:
     async def _addresses(
         self, endpoint: str, provider: str, params: dict[str, Any]
     ) -> list[_Named]:
-        response = await self._http.get(
+        response = await self.http.get(
             f"{API}/addresses/v2/{endpoint}",
-            {"regionId": REGION_ID, "dsoId": DSO_IDS[provider]} | params,
+            {"regionId": self._region.id, "dsoId": self._region.dso_ids[provider]} | params,
             {"Accept": "application/json"},
             json=True,
         )
         return _validate(_NAMED, response.json(), endpoint)
+
+    def _city_param(self, provider: str, city_id: int) -> dict[str, int]:
+        if self._region.only_city is not None:
+            return {}
+        return {"cityId": self._unpair(city_id)[provider]}
+
+    def _merge(self, named: dict[str, list[_Named]]) -> list[tuple[int, str]]:
+        """(pair id, name): a name both operators list becomes one item, as the first writes it."""
+        merged: list[_Merged] = []
+        by_name: dict[str, _Merged] = {}
+        for provider in self._region.dso_ids:
+            for item in named.get(provider, []):
+                if not 0 < item.id < PAIR_BASE:
+                    logger.error(
+                        "yasno: %s id %s does not fit a pair id, skipped", provider, item.id
+                    )
+                    continue
+                entry = by_name.get(normalise(item.value))
+                # One operator's own duplicates stay apart: only the other operator merges in.
+                if entry is None or provider in entry.ids:
+                    entry = _Merged(item.value.strip())
+                    merged.append(entry)
+                    by_name.setdefault(normalise(item.value), entry)
+                entry.ids[provider] = item.id
+        return [(self._pair(entry.ids), entry.name) for entry in merged]
+
+    def _pair(self, ids: Mapping[str, int]) -> int:
+        """One operator: its own id. Two: the first one's id × PAIR_BASE + the second one's."""
+        pair_id = 0
+        for provider in self._region.dso_ids:
+            pair_id = pair_id * PAIR_BASE + ids.get(provider, 0)
+        return pair_id
+
+    def _unpair(self, pair_id: int) -> dict[str, int]:
+        """The operators' own ids behind a pair id, for the operators that have the item."""
+        ids = {}
+        for provider in reversed(list(self._region.dso_ids)):
+            pair_id, item_id = divmod(pair_id, PAIR_BASE)
+            if item_id:
+                ids[provider] = item_id
+        return dict(reversed(ids.items()))
 
     async def _groups(self, provider: str) -> dict[str, _Group]:
         async with self._cache_lock:
@@ -263,8 +333,8 @@ class YasnoClient:
             if (failure := self._failures.get(provider)) and now < failure[0]:
                 raise type(failure[1])(str(failure[1]))
             try:
-                response = await self._http.get(
-                    f"{API}/regions/{REGION_ID}/dsos/{DSO_IDS[provider]}/planned-outages",
+                response = await self.http.get(
+                    f"{API}/regions/{self._region.id}/dsos/{self._region.dso_ids[provider]}/planned-outages",
                     {},
                     {"Accept": "application/json"},
                     json=True,
@@ -284,36 +354,9 @@ class _Merged:
     ids: dict[str, int] = field(default_factory=dict)  # provider → its own id
 
 
-def _merge(named: dict[str, list[_Named]]) -> list[tuple[int, str]]:
-    """(pair id, name): a name both operators list becomes one item, named as DnEM writes it."""
-    merged: list[_Merged] = []
-    by_name: dict[str, _Merged] = {}
-    for provider in (DNEM, CEK):
-        for item in named.get(provider, []):
-            if not 0 < item.id < PAIR_BASE:
-                logger.error("yasno: %s id %s does not fit a pair id, skipped", provider, item.id)
-                continue
-            entry = by_name.get(normalise(item.value))
-            # One operator's own duplicates stay apart: only the other operator merges in.
-            if entry is None or provider in entry.ids:
-                entry = _Merged(item.value.strip())
-                merged.append(entry)
-                by_name.setdefault(normalise(item.value), entry)
-            entry.ids[provider] = item.id
-    return [
-        (entry.ids.get(DNEM, 0) * PAIR_BASE + entry.ids.get(CEK, 0), entry.name) for entry in merged
-    ]
-
-
 def _query(text: str) -> str:
     """YASNO matches a plain substring: no type prefix, no Latin look-alikes typed by mistake."""
     return TYPE_PREFIX.sub("", " ".join(text.casefold().translate(LATIN).split()))
-
-
-def _unpair(pair_id: int) -> dict[str, int]:
-    """The operators' own ids behind a pair id, for the operators that have the item."""
-    ids = {DNEM: pair_id // PAIR_BASE, CEK: pair_id % PAIR_BASE}
-    return {provider: item_id for provider, item_id in ids.items() if item_id}
 
 
 def _house_name(house: _Named) -> str:

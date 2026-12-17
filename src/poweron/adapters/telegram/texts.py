@@ -7,7 +7,8 @@ SITE_VOLYN = (
 )
 SITE_LVIV = ("https://poweron.loe.lviv.ua", "poweron.loe.lviv.ua")
 SITE_KHMELNYTSKYI = ("https://hoe.com.ua/page/pogodinni-vidkljuchennja", "hoe.com.ua")
-# Behind a bot check that a person's browser passes; also DTEK's current outages page.
+# DTEK's sites: behind a bot check that a person's browser passes; also the current outages page.
+SITE_KYIV = ("https://www.dtek-kem.com.ua/ua/shutdowns", "dtek-kem.com.ua")
 SITE_DNEM = ("https://www.dtek-dnem.com.ua/ua/shutdowns", "dtek-dnem.com.ua")
 SITE_CEK = ("https://cek.dp.ua/index.php/cpojivaham/vidkliuchennia.html", "cek.dp.ua")
 # Each oblenergo's page of the outages happening now (Lviv: its homepage). Checked 2026-11-24.
@@ -39,13 +40,13 @@ GREETING = (
 ADD_FIRST = "Почнімо з твоєї адреси 👇"
 # Profile "about" (≤120 chars) and the empty-chat description before Start (≤512 chars).
 ABOUT = (
-    "Графіки світла: Волинь, Дніпропетровщина, Львівщина, Тернопільщина, Хмельниччина. "
+    "Графіки світла: Волинь, Дніпропетровщина, Київ, Львівщина, Тернопільщина, Хмельниччина. "
     "Сповіщу про зміни й нагадаю 💡"
 )
 DESCRIPTION = (
     f"Привіт! Я «{BRAND}» 💡\n\n"
     "Стежу за графіками відключень світла Волиньобленерго, ДТЕК і ЦЕК на Дніпропетровщині, "
-    "Львівобленерго, Тернопільобленерго та Хмельницькобленерго.\n\n"
+    "ДТЕК у Києві, Львівобленерго, Тернопільобленерго та Хмельницькобленерго.\n\n"
     "• Покажу графік для твоєї адреси на сьогодні й завтра\n"
     "• Напишу, щойно графік зміниться\n"
     "• Нагадаю перед вимкненням\n\n"
@@ -68,6 +69,7 @@ REGION_TERNOPIL = "Тернопільська"
 REGION_VOLYN = "Волинська"
 REGION_LVIV = "Львівська"
 REGION_DNIPRO = "Дніпропетровська"
+REGION_KYIV = "Київ (місто)"
 REGION_KHMELNYTSKYI = "Хмельницька"
 # Next to a Dnipropetrovsk queue: the two operators' groups share names («1.1»).
 OPERATOR_DNEM = "ДТЕК"

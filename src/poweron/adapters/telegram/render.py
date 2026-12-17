@@ -21,6 +21,7 @@ from poweron.core.domain.providers import (
     DNEM,
     DNIPRO,
     HOE,
+    KEM,
     LOE,
     TOE,
     VOE,
@@ -45,6 +46,7 @@ STATE_LINES = {
 REGIONS = {
     VOE: texts.REGION_VOLYN,
     DNIPRO: texts.REGION_DNIPRO,
+    KEM: texts.REGION_KYIV,
     LOE: texts.REGION_LVIV,
     TOE: texts.REGION_TERNOPIL,
     HOE: texts.REGION_KHMELNYTSKYI,
@@ -64,6 +66,7 @@ def _site(provider: str) -> tuple[str, str]:
         VOE: texts.SITE_VOLYN,
         LOE: texts.SITE_LVIV,
         HOE: texts.SITE_KHMELNYTSKYI,
+        KEM: texts.SITE_KYIV,
         DNEM: texts.SITE_DNEM,
         CEK: texts.SITE_CEK,
     }[provider]
@@ -76,6 +79,7 @@ def outages_url(provider: str) -> str:
         VOE: texts.OUTAGES_VOLYN,
         LOE: texts.SITE_LVIV[0],
         HOE: texts.OUTAGES_KHMELNYTSKYI,
+        KEM: texts.SITE_KYIV[0],
         DNEM: texts.SITE_DNEM[0],
         CEK: texts.OUTAGES_CEK,
     }[provider]
@@ -481,27 +485,30 @@ def render_status(report: StatusReport, now: datetime) -> str:
             pending=report.pending_messages,
         ),
     ]
-    by_region = sorted(report.subqueues, key=lambda item: list(REGIONS).index(_region(item)))
-    region = None
-    for subqueue in by_region:  # stable: the report's order is kept within a region
-        if _region(subqueue) != region:
-            region = _region(subqueue)
-            lines.append(texts.STATUS_REGION.format(region=REGIONS[region]))
-        label = subqueue_label(subqueue.cherg_gpv)
-        polled, day = subqueue.polled_at, subqueue.latest_schedule_day
-        if polled is None:
-            lines.append(texts.STATUS_NEVER_POLLED.format(label=label))
-            continue
-        stale = now - polled > report.stale_after
-        template = texts.STATUS_SUBQUEUE_STALE if stale else texts.STATUS_SUBQUEUE
-        schedule = (
-            texts.STATUS_NO_SCHEDULE
-            if day is None
-            else texts.STATUS_LAST_SCHEDULE.format(day=f"{day:%d.%m}")
-        )
-        lines.append(
-            template.format(
-                label=label, polled=f"{polled.astimezone(KYIV):%d.%m %H:%M}", schedule=schedule
-            )
-        )
+    for region, name in REGIONS.items():
+        # Queues in the same state share a line: one per queue would outgrow a message.
+        labels: dict[str, list[str]] = {}
+        for subqueue in report.subqueues:
+            if _region(subqueue) == region:
+                state = _subqueue_state(subqueue, report.stale_after, now)
+                labels.setdefault(state, []).append(subqueue_label(subqueue.cherg_gpv))
+        if labels:
+            lines.append(texts.STATUS_REGION.format(region=name))
+            lines += [state.format(label=", ".join(queues)) for state, queues in labels.items()]
     return "\n".join(lines)
+
+
+def _subqueue_state(subqueue: SubqueueStatus, stale_after: timedelta, now: datetime) -> str:
+    """The status line with `{label}` still to fill in."""
+    polled, day = subqueue.polled_at, subqueue.latest_schedule_day
+    if polled is None:
+        return texts.STATUS_NEVER_POLLED
+    template = texts.STATUS_SUBQUEUE_STALE if now - polled > stale_after else texts.STATUS_SUBQUEUE
+    schedule = (
+        texts.STATUS_NO_SCHEDULE
+        if day is None
+        else texts.STATUS_LAST_SCHEDULE.format(day=f"{day:%d.%m}")
+    )
+    return template.format(
+        label="{label}", polled=f"{polled.astimezone(KYIV):%d.%m %H:%M}", schedule=schedule
+    )
