@@ -99,7 +99,7 @@ class HoeClient:
         self._seen: dict[tuple[date, str], tuple[str, datetime]] = {}
         # (street id, house) → (expires at, its outages): both kinds come in one answer.
         self._events: dict[tuple[int, str], tuple[float, _Outages]] = {}
-        self._events_failure: tuple[float, SourceError] | None = None
+        self._events_failure: tuple[float, SourceUnavailable] | None = None
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -167,8 +167,10 @@ class HoeClient:
     ) -> list[PlannedWork]:
         """The site answers for one building, so a street costs a request per asked building."""
         # ponytail: a request per subscribed building, paced 1/s, so about 300 buildings fill the
-        # 5-minute pass and hold up Volyn's and Lviv's pushes in it; past that, read the РЕМ lists
-        # (`/shutdown/eventlist`) and ask only listed streets (docs/khmelnytskyi-notes.md).
+        # 5-minute pass and hold up Volyn's and Lviv's pushes in it. The bot shares this client's
+        # pace in `all`, so a user's «Що далі» or `/add` waits up to a pass (4 s at 4 buildings).
+        # Past that, read the РЕМ lists (`/shutdown/eventlist`) and ask only listed streets
+        # (docs/khmelnytskyi-notes.md), or give the worker its own client.
         return [
             work
             for building in buildings
@@ -180,17 +182,18 @@ class HoeClient:
         if cached and self._monotonic() < cached[0]:
             return cached[1]
         # While the site is down, one building's retries are enough: the rest fail at once.
+        # An odd answer is about its building only.
         if self._events_failure and self._monotonic() < self._events_failure[0]:
-            raise type(self._events_failure[1])(str(self._events_failure[1]))
+            raise SourceUnavailable(str(self._events_failure[1]))
         try:
             response = await self._http.post(
                 f"{SITE}/shutdown-events", {"streetId": str(street_id), "house": building}, AJAX
             )
-            events = _parse_events(response.text, street_id, building)
-        except SourceError as error:
+        except SourceUnavailable as error:
             self._events_failure = (self._monotonic() + CACHE_SECONDS, error)
             raise
         self._events_failure = None
+        events = _parse_events(response.text, street_id, building)
         now = self._monotonic()
         self._events = {key: value for key, value in self._events.items() if now < value[0]}
         self._events[street_id, building] = (now + CACHE_SECONDS, events)

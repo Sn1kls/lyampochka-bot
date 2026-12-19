@@ -582,3 +582,14 @@ async def test_a_failing_outages_lookup_fails_the_next_buildings_at_once(
     clock.monotonic_now += 60
     route.respond(text=fixture_text("hoe_events_none.html"))
     assert await client.emergency_outages(25601, SOBORNA, ["31"]) == []
+
+
+@respx.mock
+async def test_an_odd_answer_fails_only_its_building(client: HoeClient) -> None:
+    odd = fixture_text("hoe_events_emergency.html").replace("Аварійні", "Ремонтні")
+    respx.post(EVENTS_URL, data={"streetId": str(SOBORNA), "house": "29"}).respond(text=odd)
+    respx.post(EVENTS_URL).respond(text=fixture_text("hoe_events_none.html"))
+
+    with pytest.raises(ApiSchemaError):
+        await client.emergency_outages(25601, SOBORNA, ["29"])
+    assert await client.emergency_outages(25601, SOBORNA, ["31"]) == []
