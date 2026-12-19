@@ -1,10 +1,11 @@
 import asyncio
+import html
 import logging
 import re
 import time
 import zlib
-from collections.abc import Awaitable, Callable
-from datetime import date, datetime, timedelta
+from collections.abc import Awaitable, Callable, Collection
+from datetime import UTC, date, datetime, timedelta
 from importlib.metadata import version
 
 import httpx
@@ -18,7 +19,16 @@ from poweron.adapters.hoe_api.schedule import (
     parse_post,
 )
 from poweron.adapters.paced_http import PacedHttp
-from poweron.core.domain.models import KYIV, Address, Building, City, DaySchedule, Street
+from poweron.core.domain.models import (
+    KYIV,
+    Address,
+    Building,
+    City,
+    DaySchedule,
+    OutageKind,
+    PlannedWork,
+    Street,
+)
 from poweron.core.domain.providers import HOE, plain_subqueue, scoped_subqueue
 from poweron.core.domain.schedule import day_slots
 from poweron.core.domain.text import LATIN_LOOKALIKES, TYPE_PREFIX
@@ -39,6 +49,12 @@ APOSTROPHES = re.compile(r"['ʼ’‘`]")
 SETTLEMENT = re.compile(r"(?P<name>.+?)\s*\((?P<hromada>[^()]+)\)")
 QUEUES = re.compile(r"підчерги:\s*<strong>([^<]*)</strong>")
 NO_QUEUE = {"-", ""}
+# «Відключення за адресою»: «Вид робіт», «Тип відключення», «Черга (ГПВ)», «Черга (ГАВ)»,
+# «Початок», «Кінець».
+EVENT_ROW = re.compile(r"<tr>\s*" + r"\s*".join([r"<td[^>]*>(.*?)</td>"] * 6) + r"\s*</tr>", re.S)
+NO_EVENTS = "відсутнє зареєстроване відключення"
+EVENT_KINDS = {"Аварійні": OutageKind.EMERGENCY, "Планові": OutageKind.PLANNED}
+TAG = re.compile(r"<[^>]+>")
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +96,8 @@ class HoeClient:
         # The posts carry no publication time: a subqueue's day dates from when it was first seen.
         # ponytail: in memory, so a restart dates every current day anew.
         self._seen: dict[tuple[date, str], tuple[str, datetime]] = {}
+        # (street id, house) → (expires at, its outages): both kinds come in one answer.
+        self._events: dict[tuple[int, str], tuple[float, list[tuple[OutageKind, PlannedWork]]]] = {}
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -130,6 +148,46 @@ class HoeClient:
         if not set(subqueues) <= SUBQUEUES:
             raise ApiSchemaError(f"hoe shutdown-queues: unknown subqueue {value[:40]!r}")
         return sorted(scoped_subqueue(HOE, subqueue) for subqueue in subqueues)
+
+    async def emergency_outages(
+        self, city_id: int, street_id: int, buildings: Collection[str] = ()
+    ) -> list[PlannedWork]:
+        return await self._building_outages(OutageKind.EMERGENCY, street_id, buildings)
+
+    async def planned_works(
+        self, city_id: int, street_id: int, after: datetime, buildings: Collection[str] = ()
+    ) -> list[PlannedWork]:
+        works = await self._building_outages(OutageKind.PLANNED, street_id, buildings)
+        return [work for work in works if work.ends_at > after]
+
+    async def _building_outages(
+        self, kind: OutageKind, street_id: int, buildings: Collection[str]
+    ) -> list[PlannedWork]:
+        """The site answers for one building, so a street costs a request per asked building."""
+        # ponytail: a request per subscribed building, paced 1/s, so about 300 buildings fill the
+        # 5-minute pass; past that, read the РЕМ lists (`/shutdown/eventlist`) and ask only listed
+        # streets (docs/khmelnytskyi-notes.md).
+        return [
+            work
+            for building in buildings
+            for work_kind, work in await self._building_events(street_id, building)
+            if work_kind is kind
+        ]
+
+    async def _building_events(
+        self, street_id: int, building: str
+    ) -> list[tuple[OutageKind, PlannedWork]]:
+        now = self._monotonic()
+        cached = self._events.get((street_id, building))
+        if cached and now < cached[0]:
+            return cached[1]
+        response = await self._http.post(
+            f"{SITE}/shutdown-events", {"streetId": str(street_id), "house": building}, AJAX
+        )
+        events = _parse_events(response.text, street_id, building)
+        self._events = {key: value for key, value in self._events.items() if now < value[0]}
+        self._events[street_id, building] = (now + CACHE_SECONDS, events)
+        return events
 
     async def _search(self, path: str, query: str) -> list[_Named]:
         term = _search_term(query)
@@ -201,6 +259,39 @@ class HoeClient:
             seen = (codes, self._now().astimezone(KYIV))
             self._seen[(day, subqueue)] = seen
         return seen[1]
+
+
+def _parse_events(page: str, street_id: int, building: str) -> list[tuple[OutageKind, PlannedWork]]:
+    if NO_EVENTS in page:
+        return []
+    rows = EVENT_ROW.findall(page)
+    if not rows or len(rows) != page.count("<tr>") - 1:  # the header is a <tr> too
+        raise ApiSchemaError("hoe shutdown-events: neither outages nor «no outage»")
+    events = []
+    for row in rows:
+        work_kind, _type, _queue, _emergency_queue, starts, ends = (
+            " ".join(html.unescape(TAG.sub(" ", cell)).split()) for cell in row
+        )
+        kind = EVENT_KINDS.get(work_kind)
+        if kind is None:
+            raise ApiSchemaError(f"hoe shutdown-events: unknown kind {work_kind[:40]!r}")
+        work = PlannedWork(
+            id=_stable_id(f"{building} {starts}"),
+            street_id=street_id,
+            starts_at=_event_time(starts),
+            ends_at=_event_time(ends),
+            reason="",
+            building_names=(building,),
+        )
+        events.append((kind, work))
+    return events
+
+
+def _event_time(text: str) -> datetime:
+    try:
+        return datetime.strptime(text, "%d.%m.%Y %H:%M").replace(tzinfo=KYIV).astimezone(UTC)
+    except ValueError:
+        raise ApiSchemaError(f"hoe shutdown-events: unknown time {text[:40]!r}") from None
 
 
 def _search_term(query: str) -> str:

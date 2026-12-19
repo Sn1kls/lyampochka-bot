@@ -4,7 +4,7 @@ import logging
 import random
 import time
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from importlib.metadata import version
@@ -153,7 +153,7 @@ class ToeClient:
         return list(dict.fromkeys(q for group in groups if (q := subqueue(group.chergGpv))))
 
     async def planned_works(
-        self, city_id: int, street_id: int, after: datetime
+        self, city_id: int, street_id: int, after: datetime, buildings: Collection[str] = ()
     ) -> list[PlannedWork]:
         params: dict[str, Any] = {
             "city.id": city_id,
@@ -170,7 +170,9 @@ class ToeClient:
         logger.warning("planned works of street %s cut at %s pages", street_id, page)
         return works
 
-    async def emergency_outages(self, city_id: int, street_id: int) -> list[PlannedWork]:
+    async def emergency_outages(
+        self, city_id: int, street_id: int, buildings: Collection[str] = ()
+    ) -> list[PlannedWork]:
         """The site's realtime filter; one page of 30 is plenty for one street."""
         params = {"city.id": city_id, "street.id": street_id, "typeOff": 1, "switchSubReason": 0}
         path = "pw_accidents"

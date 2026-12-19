@@ -502,3 +502,64 @@ def test_an_hour_without_its_leading_zero_is_read() -> None:
 
     assert blocks(subqueues["4.1"]) == [("09:00", "13:00"), ("17:00", "20:00")]
     assert blocks(subqueues["2.1"]) == [("08:00", "12:00"), ("17:00", "21:00")]
+
+
+SOBORNA = 329297
+EVENTS_URL = f"{SITE}/shutdown-events"
+
+
+@respx.mock
+async def test_an_emergency_on_a_building(client: HoeClient) -> None:
+    route = respx.post(EVENTS_URL).respond(text=fixture_text("hoe_events_emergency.html"))
+
+    [outage] = await client.emergency_outages(25601, SOBORNA, ["29"])
+
+    assert route.calls.last.request.content == f"streetId={SOBORNA}&house=29".encode()
+    assert outage.street_id == SOBORNA
+    assert outage.starts_at == datetime(2026, 12, 19, 19, 17, tzinfo=KYIV)
+    assert outage.ends_at == datetime(2026, 12, 19, 23, 0, tzinfo=KYIV)
+    assert outage.building_names == ("29",)
+    assert outage.reason == ""
+
+
+@respx.mock
+async def test_no_outage_on_a_building(client: HoeClient) -> None:
+    respx.post(EVENTS_URL).respond(text=fixture_text("hoe_events_none.html"))
+
+    assert await client.emergency_outages(25601, SOBORNA, ["1"]) == []
+
+
+@respx.mock
+async def test_one_answer_per_building_serves_both_kinds_for_a_minute(
+    client: HoeClient, clock: FakeClock
+) -> None:
+    planned = fixture_text("hoe_events_emergency.html").replace("Аварійні", "Планові")
+    route = respx.post(EVENTS_URL).respond(text=planned)
+
+    assert await client.emergency_outages(25601, SOBORNA, ["29"]) == []
+    [work] = await client.planned_works(25601, SOBORNA, NOW, ["29"])
+    assert route.call_count == 1
+
+    assert await client.planned_works(25601, SOBORNA, work.ends_at, ["29"]) == []
+    clock.monotonic_now += 60
+    await client.planned_works(25601, SOBORNA, NOW, ["29", "31"])
+    assert route.call_count == 3
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "<div>nothing</div>",
+        fixture_text("hoe_events_emergency.html").replace("Аварійні", "Ремонтні"),
+        fixture_text("hoe_events_emergency.html").replace("19.12.2026 19:17", "19.12 19:17"),
+    ],
+    ids=["neither", "unknown kind", "unknown time"],
+)
+@respx.mock
+async def test_an_unexpected_outages_answer_is_a_schema_error(
+    client: HoeClient, answer: str
+) -> None:
+    respx.post(EVENTS_URL).respond(text=answer)
+
+    with pytest.raises(ApiSchemaError):
+        await client.emergency_outages(25601, SOBORNA, ["29"])

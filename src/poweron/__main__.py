@@ -96,6 +96,7 @@ async def run(role: str, settings: Settings) -> None:
         TOE: toe_client,
         VOE: VoeOutages(engine),
         LOE: loe_client,
+        HOE: hoe_client,
     }
     bot = create_bot(settings.bot_token.get_secret_value())
     alerts = (

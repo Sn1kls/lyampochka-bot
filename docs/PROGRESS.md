@@ -568,3 +568,11 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - A queue is called «Черга 2.1» by default, so several do not mix up.
 - Whoever writes to the bot out of the blue and has no address also gets the «➕ Додати адресу» button: a user had typed the whole address into the chat.
 - Why not Ternopil: the API ignores the queue and answers for a real address, and queues may differ only by a hidden suffix (`docs/api-notes.md`).
+
+## 2026-12-19: Khmelnytskyi outage pushes
+
+- Done: «⚠️ Дім: аварійне відключення з …» for Khmelnytskyi too, emergency and planned once going on, checked every 5 minutes like Volyn and Lviv; the same outage shows in «Що далі» and today's «Графік». The address choice now promises it.
+- Source: the site's «Відключення за адресою» (`POST /shutdown-events`), asked per building with the catalogue's own street id and house, so no РЕМ and no street matching. 4 buildings on 2026-12-19, so 4 requests per pass.
+- Decisions (owner): ask only what users need, not every РЕМ's list; an unknown «Вид робіт» reaches the admin rather than being skipped.
+- The outage sources now get the buildings asked about (`buildings`), ignored by Ternopil, Volyn and Lviv; `CurrentOutages` caches per building instead of per street.
+- Known limits: no planned row seen on this endpoint yet, only an emergency one; about 300 buildings would fill the 5-minute pass (then: the РЕМ lists, `docs/khmelnytskyi-notes.md`).
