@@ -15,6 +15,7 @@ Short version: everything is on `hoe.com.ua`, open, no Cloudflare. The address �
 | `hoe.com.ua/post/<slug>.html` | yes, schedules | one post per day, prose; slugs are not predictable (`prognoz-gpv-na-24-listopada-.html`, `pogodinni-vidkljuchennja-na-25-listopada.html`) |
 | `hoe.com.ua/page/pogodinni-vidkljuchennja` | maybe | the same text as the current day's post; when it flips to tomorrow is unknown |
 | `/Content/Uploads/GPV6/xls/Черги_на_відключення_<РЕМ>_23112026.xlsx` | only for checks | address → subqueue for each of 6 РЕМ (Kamianets-Podilskyi: 4569 rows, `settlement, street, "1, 10, 11а…", "1.1. підчерга"`); the date in the name changes on refresh |
+| `POST hoe.com.ua/shutdown/eventlist` | yes, current outages | emergency and planned rows per РЕМ with streets and houses (below) |
 | `poweron.hoe.com.ua`, `api.hoe.com.ua` | no | wildcard DNS to the same host, no API like Ternopil's |
 
 ## Server access
@@ -78,6 +79,21 @@ The day's post, newest block on top, blocks separated by `<hr />`. Surveyed 20 p
 
 - The rule is read from 20 posts, not stated by the oblenergo. A block that takes hours away without being a full list, or a «Додаткові» block meant as a replacement, would break it silently.
 - When tomorrow's post appears and whether `pogodinni-vidkljuchennja` flips to it. The archive index makes that page unnecessary; a poll costs index + 1–2 posts (3 requests).
+
+## Current outages (researched 2026-12-19)
+
+For outage pushes like Volyn's and Lviv's. The «Актуальні відключення» page (`/shutdown/all`) loads its lists from one endpoint:
+
+- `POST https://hoe.com.ua/shutdown/eventlist` with `X-Requested-With: XMLHttpRequest` and form fields `TypeId` (1 emergency, 2 planned), `RemId` (4 Городоцький, 12 Старокостянтинівський, 17 Шепетівський, 21 Хмельницький, 23 Кам.-Подільський, 24 Летичівський), `DateRange` (`dd.mm.yyyy - dd.mm.yyyy`), `PageNumber`. So a check of the whole oblast costs 6 requests per kind.
+- **`DateRange` is ignored**: November, March 2026 and the form's default «01.01.2025 - 31.01.2025» all gave the same answer, the outages going on now and the planned ones ahead (a planned row for 20.12 on 19.12).
+- Answer: an HTML fragment, heading «Аварійні відключення - <РЕМ>», then a table, one `<tr>` per settlement and outage: `p.city` «м. Кам&#39;янець-Подільський (Кам’янець-Подільська громада)» (the catalogue's form, with an HTML-escaped apostrophe), the kind «Аварійні»/«Планові», the day the row was created, the start and the promised end as `19.12.2026 <strong>19:17</strong>` (minutes, Kyiv time presumably). The next `<tr class="street">` lists streets: `<strong>вул. …</strong>` and `<span class="house">` with houses split by ", ".
+- A house token is not always a house: «ТП-299» (a substation), «25,під.3» (an entrance), «29А,пр.3». Splitting on comma + space keeps them whole.
+- No comment or reason column, so no customers' names, unlike Lviv.
+- Nothing listed: the heading and «Відключень не знайдено».
+- Answers 200 from the Mac and from the production server (2026-12-19), no challenge.
+- Fixtures: `hoe_eventlist_emergency.html` (two emergency rows), `hoe_eventlist_planned.html`, `hoe_eventlist_none.html`. Villages and streets are made up; cities, times and house tokens are real.
+
+Still open: what a second page looks like (`PageNumber`; no list was long enough), whether the street names match the catalogue's, and how late emergency rows appear (Volyn's were 1–4 h late).
 
 ## Fit with the code
 
