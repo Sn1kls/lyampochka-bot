@@ -3,7 +3,6 @@ name = "poweron"
 version = "0.27.0"
 description = "Power outage schedules for Ternopiloblenergo"
 license = "MIT"
-license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
     "aiogram>=3.31",
