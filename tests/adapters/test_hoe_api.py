@@ -563,3 +563,22 @@ async def test_an_unexpected_outages_answer_is_a_schema_error(
 
     with pytest.raises(ApiSchemaError):
         await client.emergency_outages(25601, SOBORNA, ["29"])
+
+
+@respx.mock
+async def test_a_failing_outages_lookup_fails_the_next_buildings_at_once(
+    client: HoeClient, clock: FakeClock
+) -> None:
+    """While the site is down, one building's retries are enough for the minute."""
+    route = respx.post(EVENTS_URL).respond(503)
+
+    with pytest.raises(SourceUnavailable):
+        await client.emergency_outages(25601, SOBORNA, ["29"])
+    requests = route.call_count
+    with pytest.raises(SourceUnavailable):
+        await client.emergency_outages(25601, SOBORNA, ["31"])
+    assert route.call_count == requests
+
+    clock.monotonic_now += 60
+    route.respond(text=fixture_text("hoe_events_none.html"))
+    assert await client.emergency_outages(25601, SOBORNA, ["31"]) == []

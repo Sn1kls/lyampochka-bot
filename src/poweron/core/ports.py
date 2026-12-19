@@ -106,7 +106,8 @@ class StreetSearchCatalogSource(QueueLookup, Protocol):
 
 
 # `buildings` are the street's buildings the caller asks about. A source that lists the whole
-# street ignores them; one that answers per building (hoe) asks only about these.
+# street ignores them; one that answers per building (hoe) asks only about these, so it finds
+# nothing when given none.
 
 
 class PlannedWorkSource(Protocol):

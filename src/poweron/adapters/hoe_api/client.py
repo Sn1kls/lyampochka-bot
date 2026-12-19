@@ -67,6 +67,7 @@ class _Named(BaseModel):
 _NAMED = TypeAdapter(list[_Named])
 # Day → subqueue → (when its codes were first seen, 48 slot codes).
 type _Days = dict[date, dict[str, tuple[datetime, str]]]
+type _Outages = dict[OutageKind, list[PlannedWork]]
 _HOUSES = TypeAdapter(list[str])
 
 
@@ -97,7 +98,8 @@ class HoeClient:
         # ponytail: in memory, so a restart dates every current day anew.
         self._seen: dict[tuple[date, str], tuple[str, datetime]] = {}
         # (street id, house) → (expires at, its outages): both kinds come in one answer.
-        self._events: dict[tuple[int, str], tuple[float, list[tuple[OutageKind, PlannedWork]]]] = {}
+        self._events: dict[tuple[int, str], tuple[float, _Outages]] = {}
+        self._events_failure: tuple[float, SourceError] | None = None
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -165,26 +167,31 @@ class HoeClient:
     ) -> list[PlannedWork]:
         """The site answers for one building, so a street costs a request per asked building."""
         # ponytail: a request per subscribed building, paced 1/s, so about 300 buildings fill the
-        # 5-minute pass; past that, read the РЕМ lists (`/shutdown/eventlist`) and ask only listed
-        # streets (docs/khmelnytskyi-notes.md).
+        # 5-minute pass and hold up Volyn's and Lviv's pushes in it; past that, read the РЕМ lists
+        # (`/shutdown/eventlist`) and ask only listed streets (docs/khmelnytskyi-notes.md).
         return [
             work
             for building in buildings
-            for work_kind, work in await self._building_events(street_id, building)
-            if work_kind is kind
+            for work in (await self._building_events(street_id, building))[kind]
         ]
 
-    async def _building_events(
-        self, street_id: int, building: str
-    ) -> list[tuple[OutageKind, PlannedWork]]:
-        now = self._monotonic()
+    async def _building_events(self, street_id: int, building: str) -> _Outages:
         cached = self._events.get((street_id, building))
-        if cached and now < cached[0]:
+        if cached and self._monotonic() < cached[0]:
             return cached[1]
-        response = await self._http.post(
-            f"{SITE}/shutdown-events", {"streetId": str(street_id), "house": building}, AJAX
-        )
-        events = _parse_events(response.text, street_id, building)
+        # While the site is down, one building's retries are enough: the rest fail at once.
+        if self._events_failure and self._monotonic() < self._events_failure[0]:
+            raise type(self._events_failure[1])(str(self._events_failure[1]))
+        try:
+            response = await self._http.post(
+                f"{SITE}/shutdown-events", {"streetId": str(street_id), "house": building}, AJAX
+            )
+            events = _parse_events(response.text, street_id, building)
+        except SourceError as error:
+            self._events_failure = (self._monotonic() + CACHE_SECONDS, error)
+            raise
+        self._events_failure = None
+        now = self._monotonic()
         self._events = {key: value for key, value in self._events.items() if now < value[0]}
         self._events[street_id, building] = (now + CACHE_SECONDS, events)
         return events
@@ -261,13 +268,13 @@ class HoeClient:
         return seen[1]
 
 
-def _parse_events(page: str, street_id: int, building: str) -> list[tuple[OutageKind, PlannedWork]]:
+def _parse_events(page: str, street_id: int, building: str) -> _Outages:
+    events: _Outages = {OutageKind.EMERGENCY: [], OutageKind.PLANNED: []}
     if NO_EVENTS in page:
-        return []
+        return events
     rows = EVENT_ROW.findall(page)
     if not rows or len(rows) != page.count("<tr>") - 1:  # the header is a <tr> too
         raise ApiSchemaError("hoe shutdown-events: neither outages nor «no outage»")
-    events = []
     for row in rows:
         work_kind, _type, _queue, _emergency_queue, starts, ends = (
             " ".join(html.unescape(TAG.sub(" ", cell)).split()) for cell in row
@@ -283,7 +290,7 @@ def _parse_events(page: str, street_id: int, building: str) -> list[tuple[Outage
             reason="",
             building_names=(building,),
         )
-        events.append((kind, work))
+        events[kind].append(work)
     return events
 
 
