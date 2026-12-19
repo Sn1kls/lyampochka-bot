@@ -573,6 +573,6 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 
 - Done: «⚠️ Дім: аварійне відключення з …» for Khmelnytskyi too, emergency and planned once going on, checked every 5 minutes like Volyn and Lviv; the same outage shows in «Що далі» and today's «Графік». The address choice now promises it.
 - Source: the site's «Відключення за адресою» (`POST /shutdown-events`), asked per building with the catalogue's own street id and house, so no РЕМ and no street matching. 4 buildings on 2026-12-19, so 4 requests per pass.
-- Decisions (owner): ask only what users need, not every РЕМ's list; an unknown «Вид робіт» reaches the admin rather than being skipped.
+- Decisions (owner): ask only what users need, not every РЕМ's list; an unknown «Вид робіт» must reach the admin. The review showed that failing the whole street for it silences the neighbours, so the odd building is skipped and the error goes to Sentry instead of the admin chat.
 - The outage sources now get the buildings asked about (`buildings`), ignored by Ternopil, Volyn and Lviv; `CurrentOutages` caches per building instead of per street.
 - Known limits: no planned row seen on this endpoint yet, only an emergency one; about 300 buildings would fill the 5-minute pass (then: the РЕМ lists, `docs/khmelnytskyi-notes.md`).

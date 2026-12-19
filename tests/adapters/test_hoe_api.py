@@ -556,13 +556,13 @@ async def test_one_answer_per_building_serves_both_kinds_for_a_minute(
     ids=["neither", "unknown kind", "unknown time"],
 )
 @respx.mock
-async def test_an_unexpected_outages_answer_is_a_schema_error(
-    client: HoeClient, answer: str
+async def test_an_unexpected_outages_answer_is_logged_as_an_error(
+    client: HoeClient, answer: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     respx.post(EVENTS_URL).respond(text=answer)
 
-    with pytest.raises(ApiSchemaError):
-        await client.emergency_outages(25601, SOBORNA, ["29"])
+    assert await client.emergency_outages(25601, SOBORNA, ["29"]) == []
+    assert [record.levelno for record in caplog.records] == [logging.ERROR]
 
 
 @respx.mock
@@ -585,11 +585,15 @@ async def test_a_failing_outages_lookup_fails_the_next_buildings_at_once(
 
 
 @respx.mock
-async def test_an_odd_answer_fails_only_its_building(client: HoeClient) -> None:
+async def test_an_odd_answer_skips_only_its_building(
+    client: HoeClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Its neighbours still get their pushes; the error goes to the log (and Sentry)."""
     odd = fixture_text("hoe_events_emergency.html").replace("Аварійні", "Ремонтні")
     respx.post(EVENTS_URL, data={"streetId": str(SOBORNA), "house": "29"}).respond(text=odd)
-    respx.post(EVENTS_URL).respond(text=fixture_text("hoe_events_none.html"))
+    respx.post(EVENTS_URL).respond(text=fixture_text("hoe_events_emergency.html"))
 
-    with pytest.raises(ApiSchemaError):
-        await client.emergency_outages(25601, SOBORNA, ["29"])
-    assert await client.emergency_outages(25601, SOBORNA, ["31"]) == []
+    [outage] = await client.emergency_outages(25601, SOBORNA, ["29", "31"])
+
+    assert outage.building_names == ("31",)
+    assert [record.levelno for record in caplog.records] == [logging.ERROR]

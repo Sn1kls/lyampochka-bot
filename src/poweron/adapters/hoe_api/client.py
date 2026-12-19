@@ -171,18 +171,20 @@ class HoeClient:
         # pace in `all`, so a user's «Що далі» or `/add` waits up to a pass (4 s at 4 buildings).
         # Past that, read the РЕМ lists (`/shutdown/eventlist`) and ask only listed streets
         # (docs/khmelnytskyi-notes.md), or give the worker its own client.
-        return [
-            work
-            for building in buildings
-            for work in (await self._building_events(street_id, building))[kind]
-        ]
+        works: list[PlannedWork] = []
+        for building in buildings:
+            try:
+                works += (await self._building_events(street_id, building))[kind]
+            except ApiSchemaError as error:
+                # Only this building is unreadable: its neighbours still get their pushes.
+                logger.error("hoe outages of street %s, one house skipped: %s", street_id, error)
+        return works
 
     async def _building_events(self, street_id: int, building: str) -> _Outages:
         cached = self._events.get((street_id, building))
         if cached and self._monotonic() < cached[0]:
             return cached[1]
         # While the site is down, one building's retries are enough: the rest fail at once.
-        # An odd answer is about its building only.
         if self._events_failure and self._monotonic() < self._events_failure[0]:
             raise SourceUnavailable(str(self._events_failure[1]))
         try:
