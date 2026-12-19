@@ -165,3 +165,7 @@ Then add this command to `hooks` in `~/.claude/settings.json`, under both `PreTo
 - More clients for the same core, for example a mobile app on top of an HTTP API.
 
 Ideas and bug reports are welcome in Issues.
+
+## License
+
+The code is under the [MIT License](LICENSE). The name «Лямпочка» (Lyampochka) and the bot [@lyampochka_bot](https://t.me/lyampochka_bot) are not covered by it: if you run your own copy, please give it a different name.
