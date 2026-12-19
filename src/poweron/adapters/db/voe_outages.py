@@ -4,7 +4,7 @@ The Mac runs `scripts/export_volyn_outages.py` (the server is challenged by Clou
 energy.volyn.ua) and pipes its JSON into `python -m poweron.import_voe_outages`.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
@@ -118,11 +118,13 @@ class VoeOutages:
         self._engine = engine
         self._clock = clock
 
-    async def emergency_outages(self, city_id: int, street_id: int) -> list[PlannedWork]:
+    async def emergency_outages(
+        self, city_id: int, street_id: int, buildings: Collection[str] = ()
+    ) -> list[PlannedWork]:
         return await self._works(OutageKind.EMERGENCY, city_id, street_id)
 
     async def planned_works(
-        self, city_id: int, street_id: int, after: datetime
+        self, city_id: int, street_id: int, after: datetime, buildings: Collection[str] = ()
     ) -> list[PlannedWork]:
         """Only works already going on: the site lists nothing ahead."""
         return await self._works(

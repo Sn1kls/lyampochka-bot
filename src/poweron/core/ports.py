@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import date, datetime
 from typing import Any, Protocol, runtime_checkable
 
@@ -105,16 +105,23 @@ class StreetSearchCatalogSource(QueueLookup, Protocol):
     async def buildings(self, city_id: int, street_id: int) -> list[Building]: ...
 
 
+# `buildings` are the street's buildings the caller asks about. A source that lists the whole
+# street ignores them; one that answers per building (hoe) asks only about these, so it finds
+# nothing when given none.
+
+
 class PlannedWorkSource(Protocol):
     async def planned_works(
-        self, city_id: int, street_id: int, after: datetime
+        self, city_id: int, street_id: int, after: datetime, buildings: Collection[str] = ()
     ) -> list[PlannedWork]:
         """Planned works on the street that end after `after`."""
         ...
 
 
 class EmergencyOutageSource(Protocol):
-    async def emergency_outages(self, city_id: int, street_id: int) -> list[PlannedWork]:
+    async def emergency_outages(
+        self, city_id: int, street_id: int, buildings: Collection[str] = ()
+    ) -> list[PlannedWork]:
         """Emergency outages the oblenergo lists on the street, including ones it forgot to close."""
         ...
 

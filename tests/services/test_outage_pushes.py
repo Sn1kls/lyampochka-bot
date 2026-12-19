@@ -5,7 +5,7 @@ import pytest
 
 from poweron.adapters.db.repository import SqlRepository
 from poweron.core.domain.models import AlertKind, MessageKind, Subscription
-from poweron.core.domain.providers import LOE, TOE, VOE
+from poweron.core.domain.providers import HOE, LOE, TOE, VOE
 from poweron.core.ports import SourceUnavailable
 from poweron.core.services.alerts import Alerts
 from poweron.core.services.outage_pushes import OutagePushes
@@ -215,3 +215,17 @@ async def test_a_pass_asks_only_the_regions_it_is_for(repository: SqlRepository)
 
     assert ternopil.calls == []
     assert len(await messages(repository)) == 1
+
+
+async def test_khmelnytskyi_is_asked_about_its_subscribers_buildings(
+    repository: SqlRepository,
+) -> None:
+    """Its site answers for one building at a time."""
+    await live_at(repository, "hoe:1.1", "1")
+    await live_at(repository, "hoe:1.1", "2", building_name="3-а")
+    source = FakeOutages(outages=[], works=[WORK])
+
+    await OutagePushes(repository, {HOE: source}).check(NOW)
+
+    assert source.asked_buildings == [{"1", "3-а"}, {"1", "3-а"}]
+    assert [m.payload["outage_kind"] for m in await messages(repository)] == ["planned"] * 2

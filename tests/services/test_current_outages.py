@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
@@ -30,13 +31,18 @@ class FakeOutages:
     error: Exception | None = None
     delay: float = 0.0
     calls: list[str] = field(default_factory=list)
+    asked_buildings: list[set[str]] = field(default_factory=list)
 
-    async def emergency_outages(self, city_id: int, street_id: int) -> list[PlannedWork]:
+    async def emergency_outages(
+        self, city_id: int, street_id: int, buildings: Collection[str] = ()
+    ) -> list[PlannedWork]:
+        self.asked_buildings.append(set(buildings))
         return await self._answer("emergency", self.outages, street_id)
 
     async def planned_works(
-        self, city_id: int, street_id: int, after: datetime
+        self, city_id: int, street_id: int, after: datetime, buildings: Collection[str] = ()
     ) -> list[PlannedWork]:
+        self.asked_buildings.append(set(buildings))
         return await self._answer("planned", self.works, street_id)
 
     async def _answer(
@@ -168,3 +174,17 @@ async def test_answers_are_cached_per_street_and_kind_for_a_while(home: Subscrip
 
     await current.current(home, NOW + CACHE_TTL)
     assert source.calls == ["emergency", "planned"] * 2
+
+
+async def test_a_neighbour_on_the_street_gets_their_own_answer(
+    repository: SqlRepository, home: Subscription
+) -> None:
+    """Khmelnytskyi answers per building, so a street's cached answer is not the neighbour's."""
+    source = FakeOutages(outages=[])
+    current = outages(source)
+    neighbour = await subscribe(repository, "102", building_name="1")
+
+    await current.current(home, NOW)
+    await current.current(neighbour, NOW)
+
+    assert source.asked_buildings == [{"3-а"}, {"3-а"}, {"1"}, {"1"}]

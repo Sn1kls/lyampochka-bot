@@ -3,7 +3,7 @@ import logging
 import time
 import zlib
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from datetime import UTC, date, datetime, timedelta
 from importlib.metadata import version
 from itertools import pairwise
@@ -241,11 +241,13 @@ class LoeClient:
         self._streets[(city_id, street_id)] = (now + CACHE_SECONDS, queues)
         return queues
 
-    async def emergency_outages(self, city_id: int, street_id: int) -> list[PlannedWork]:
+    async def emergency_outages(
+        self, city_id: int, street_id: int, buildings: Collection[str] = ()
+    ) -> list[PlannedWork]:
         return await self._outages(OutageKind.EMERGENCY, city_id, street_id)
 
     async def planned_works(
-        self, city_id: int, street_id: int, after: datetime
+        self, city_id: int, street_id: int, after: datetime, buildings: Collection[str] = ()
     ) -> list[PlannedWork]:
         """Only works already going on: the site lists nothing ahead."""
         return await self._outages(OutageKind.PLANNED, city_id, street_id)

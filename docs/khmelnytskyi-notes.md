@@ -110,7 +110,7 @@ The «Відключення за адресою» page (`/shutdown/new`) asks f
 
 - One provider and region, `hoe`, keys `hoe:4.1`. No migration.
 - `adapters/hoe_api/`: `ScheduleSource` (archive index → posts → parser) and a `StreetSearchCatalogSource` (settlements and streets are search-only, houses listed), through `PacedHttp`.
-- No planned works, no current outages, no `remind_exact` at first. The site has «Відключення за адресою» and «Актуальні відключення» pages for later.
+- No planned works ahead, no `remind_exact` at first. Current outages came later (2026-12-19), from «Відключення за адресою».
 - Region buttons stay alphabetical: «Хмельницька» goes last.
 
 ## How it is built
@@ -126,7 +126,8 @@ The «Відключення за адресою» page (`/shutdown/new`) asks f
 - `StreetSearchCatalogSource` in core: `Catalog` searches settlements and streets live and lists houses; `/add` shows them as buttons and takes a typed number too, like Ternopil.
 - `PacedHttp.post` sends a form POST, paced and retried like a GET.
 - Telegram: «Хмельницька» last among the regions; the site link is the «Погодинні відключення» page, the «⚡ Немає світла? Аварійні» button opens `hoe.com.ua/shutdown/all`.
-- No migration (keys `hoe:4.1`), no switching state, no planned works, no current-outage line, no `remind_exact`.
+- No migration (keys `hoe:4.1`), no switching state, no planned works announced ahead, no `remind_exact`.
+- Current outages (2026-12-19): `HoeClient.emergency_outages` / `planned_works` ask `POST /shutdown-events` for each building the caller names, one answer serving both kinds for a minute. Pushed by `OutagePushes` every 5 minutes, emergency and planned once going on, and shown in «Що далі» and today's «Графік». A «Вид робіт» other than «Аварійні»/«Планові», a time of another shape or a page with neither a table nor «відсутнє зареєстроване відключення» skips that building with an error in the log (Sentry), so its neighbours still get their pushes. The site down (`SourceUnavailable`) fails the street and, for a minute, every other building at once. «Тип відключення» and the queue columns are not read. A house the site does not know gets the usual «відсутнє…» answer.
 - Checked live through the real client on 27.11: Kamianets-Podilskyi, вул. Шевченка 21 → `hoe:4.1`, `hoe:5.1`; 45 → `hoe:3.1`; 1 → none; today's 4.1 and 6.1 match the post (6.1 with its added hour).
 - Known limits:
   - The rule is read from the posts, not stated by the oblenergo; a new kind of block fails loudly, but a «Додаткові» block meant as a replacement would be read wrong.

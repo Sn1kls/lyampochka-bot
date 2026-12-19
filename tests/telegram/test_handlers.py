@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Collection
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -753,13 +753,15 @@ async def test_next_for_an_address_chosen_from_several_offers_the_outages_page(c
 class FakeOutageSource:
     """A cable fault on вул. Руська 5, the address `add_address(chat, "5")` saves."""
 
-    async def emergency_outages(self, city_id: int, street_id: int) -> list[PlannedWork]:
+    async def emergency_outages(
+        self, city_id: int, street_id: int, buildings: Collection[str] = ()
+    ) -> list[PlannedWork]:
         now = datetime.now(UTC)
         fault = PlannedWork(1, 1, now - timedelta(hours=1), now + timedelta(hours=2), "", ("5",))
         return [fault]
 
     async def planned_works(
-        self, city_id: int, street_id: int, after: datetime
+        self, city_id: int, street_id: int, after: datetime, buildings: Collection[str] = ()
     ) -> list[PlannedWork]:
         return []
 
@@ -1430,7 +1432,7 @@ async def test_a_dnipro_queue_names_its_operator(chat: Chat) -> None:
 
 @pytest.mark.parametrize(
     ("region", "outages"),
-    [("Волинська", True), ("Львівська", True), ("Хмельницька", False), ("Київ (місто)", False)],
+    [("Волинська", True), ("Львівська", True), ("Хмельницька", True), ("Київ (місто)", False)],
 )
 async def test_the_choice_says_what_an_address_gives(
     chat: Chat, region: str, outages: bool
