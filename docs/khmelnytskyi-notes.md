@@ -15,6 +15,8 @@ Short version: everything is on `hoe.com.ua`, open, no Cloudflare. The address �
 | `hoe.com.ua/post/<slug>.html` | yes, schedules | one post per day, prose; slugs are not predictable (`prognoz-gpv-na-24-listopada-.html`, `pogodinni-vidkljuchennja-na-25-listopada.html`) |
 | `hoe.com.ua/page/pogodinni-vidkljuchennja` | maybe | the same text as the current day's post; when it flips to tomorrow is unknown |
 | `/Content/Uploads/GPV6/xls/Черги_на_відключення_<РЕМ>_23112026.xlsx` | only for checks | address → subqueue for each of 6 РЕМ (Kamianets-Podilskyi: 4569 rows, `settlement, street, "1, 10, 11а…", "1.1. підчерга"`); the date in the name changes on refresh |
+| `POST hoe.com.ua/shutdown/eventlist` | maybe | emergency and planned rows per РЕМ with streets and houses (below) |
+| `POST hoe.com.ua/shutdown-events` | yes, current outages | the outages on one building, by the catalogue's street id and house (below) |
 | `poweron.hoe.com.ua`, `api.hoe.com.ua` | no | wildcard DNS to the same host, no API like Ternopil's |
 
 ## Server access
@@ -79,11 +81,36 @@ The day's post, newest block on top, blocks separated by `<hr />`. Surveyed 20 p
 - The rule is read from 20 posts, not stated by the oblenergo. A block that takes hours away without being a full list, or a «Додаткові» block meant as a replacement, would break it silently.
 - When tomorrow's post appears and whether `pogodinni-vidkljuchennja` flips to it. The archive index makes that page unnecessary; a poll costs index + 1–2 posts (3 requests).
 
+## Current outages (researched 2026-12-19)
+
+For outage pushes like Volyn's and Lviv's. The «Актуальні відключення» page (`/shutdown/all`) loads its lists from one endpoint:
+
+- `POST https://hoe.com.ua/shutdown/eventlist` with `X-Requested-With: XMLHttpRequest` and form fields `TypeId` (1 emergency, 2 planned), `RemId` (4 Городоцький, 12 Старокостянтинівський, 17 Шепетівський, 21 Хмельницький, 23 Кам.-Подільський, 24 Летичівський), `DateRange` (`dd.mm.yyyy - dd.mm.yyyy`), `PageNumber`. So a check of the whole oblast costs 6 requests per kind.
+- **`DateRange` is ignored**: November, March 2026 and the form's default «01.01.2025 - 31.01.2025» all gave the same answer, the outages going on now and the planned ones ahead (a planned row for 20.12 on 19.12).
+- Answer: an HTML fragment, heading «Аварійні відключення - <РЕМ>», then a table, one `<tr>` per settlement and outage: `p.city` «м. Кам&#39;янець-Подільський (Кам’янець-Подільська громада)» (the catalogue's form, with an HTML-escaped apostrophe), the kind «Аварійні»/«Планові», the day the row was created, the start and the promised end as `19.12.2026 <strong>19:17</strong>` (minutes, Kyiv time presumably). The next `<tr class="street">` lists streets: `<strong>вул. …</strong>` and `<span class="house">` with houses split by ", ".
+- A house token is not always a house: «ТП-299» (a substation), «25,під.3» (an entrance), «29А,пр.3». Splitting on comma + space keeps them whole.
+- No comment or reason column, so no customers' names, unlike Lviv.
+- Nothing listed: the heading and «Відключень не знайдено».
+- Answers 200 from the Mac and from the production server (2026-12-19), no challenge.
+- Fixtures: `hoe_eventlist_emergency.html` (two emergency rows), `hoe_eventlist_planned.html`, `hoe_eventlist_none.html`. Villages and streets are made up; cities, times and house tokens are real.
+
+Still open for these lists: what a second page looks like (`PageNumber`; no list was long enough), whether the street names match the catalogue's, and how late emergency rows appear (Volyn's were 1–4 h late).
+
+### Outages on one building (the one to use)
+
+The «Відключення за адресою» page (`/shutdown/new`) asks for one building with the catalogue's own ids, like the queue lookup:
+
+- `POST https://hoe.com.ua/shutdown-events` with `X-Requested-With: XMLHttpRequest`, form `streetId=<catalogue street id>&house=<house name>`.
+- Outages: a table with columns «Вид робіт» («Аварійні»), «Тип відключення» («Аварійне»), «Черга (ГПВ)» («1.1»), «Черга (ГАВ)» («1»), «Початок» and «Кінець» as `19.12.2026 19:17`. Fixture `hoe_events_emergency.html` (вул. Соборна 29, Kamianets-Podilskyi, the same outage as the list's row).
+- None: a `div.alert` «За вказаною адресою відсутнє зареєстроване відключення…». Fixture `hoe_events_none.html` (house 1 of the same street).
+- No address in the answer, so the fixtures are kept as they came.
+- Why this one: one request per subscribed building (4 on 2026-12-19) instead of 6–12 per check, no РЕМ to work out (the catalogue has none) and no street or house matching. A planned row and other «Тип відключення» values are not seen yet.
+
 ## Fit with the code
 
 - One provider and region, `hoe`, keys `hoe:4.1`. No migration.
 - `adapters/hoe_api/`: `ScheduleSource` (archive index → posts → parser) and a `StreetSearchCatalogSource` (settlements and streets are search-only, houses listed), through `PacedHttp`.
-- No planned works, no current outages, no `remind_exact` at first. The site has «Відключення за адресою» and «Актуальні відключення» pages for later.
+- No planned works ahead, no `remind_exact` at first. Current outages came later (2026-12-19), from «Відключення за адресою».
 - Region buttons stay alphabetical: «Хмельницька» goes last.
 
 ## How it is built
@@ -99,7 +126,8 @@ The day's post, newest block on top, blocks separated by `<hr />`. Surveyed 20 p
 - `StreetSearchCatalogSource` in core: `Catalog` searches settlements and streets live and lists houses; `/add` shows them as buttons and takes a typed number too, like Ternopil.
 - `PacedHttp.post` sends a form POST, paced and retried like a GET.
 - Telegram: «Хмельницька» last among the regions; the site link is the «Погодинні відключення» page, the «⚡ Немає світла? Аварійні» button opens `hoe.com.ua/shutdown/all`.
-- No migration (keys `hoe:4.1`), no switching state, no planned works, no current-outage line, no `remind_exact`.
+- No migration (keys `hoe:4.1`), no switching state, no planned works announced ahead, no `remind_exact`.
+- Current outages (2026-12-19): `HoeClient.emergency_outages` / `planned_works` ask `POST /shutdown-events` for each building the caller names, one answer serving both kinds for a minute. Pushed by `OutagePushes` every 5 minutes, emergency and planned once going on, and shown in «Що далі» and today's «Графік». A «Вид робіт» other than «Аварійні»/«Планові», a time of another shape or a page with neither a table nor «відсутнє зареєстроване відключення» skips that building with an error in the log (Sentry), so its neighbours still get their pushes. The site down (`SourceUnavailable`) fails the street and, for a minute, every other building at once. «Тип відключення» and the queue columns are not read. A house the site does not know gets the usual «відсутнє…» answer.
 - Checked live through the real client on 27.11: Kamianets-Podilskyi, вул. Шевченка 21 → `hoe:4.1`, `hoe:5.1`; 45 → `hoe:3.1`; 1 → none; today's 4.1 and 6.1 match the post (6.1 with its added hour).
 - Known limits:
   - The rule is read from the posts, not stated by the oblenergo; a new kind of block fails loudly, but a «Додаткові» block meant as a replacement would be read wrong.

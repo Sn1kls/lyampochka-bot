@@ -12,7 +12,7 @@ from poweron.core.domain.models import (
     PlannedWork,
     Subscription,
 )
-from poweron.core.domain.providers import LOE, TOE, VOE
+from poweron.core.domain.providers import HOE, LOE, TOE, VOE
 from poweron.core.ports import CurrentOutageSource, Repository, SourceError
 from poweron.core.services.alerts import Alerts, report_source_error
 from poweron.core.services.polling import never_stop
@@ -22,6 +22,7 @@ PUSHED_KINDS = {
     TOE: (OutageKind.EMERGENCY,),
     VOE: (OutageKind.EMERGENCY, OutageKind.PLANNED),
     LOE: (OutageKind.EMERGENCY, OutageKind.PLANNED),
+    HOE: (OutageKind.EMERGENCY, OutageKind.PLANNED),
 }
 
 # Not every source has a breaker that reports a long failure by itself (Lviv has none).
@@ -72,11 +73,14 @@ class OutagePushes:
         for (provider, city_id, street_id), subscribers in by_street.items():
             if should_stop():
                 break
+            buildings = {subscription.address.building_name for subscription in subscribers}
             try:
                 outages = [
                     (kind, outage)
                     for kind in PUSHED_KINDS[provider]
-                    for outage in await self._outages(provider, kind, city_id, street_id, now)
+                    for outage in await self._outages(
+                        provider, kind, city_id, street_id, buildings, now
+                    )
                 ]
                 self._down_since.pop(provider, None)
                 for subscription in subscribers:
@@ -111,12 +115,18 @@ class OutagePushes:
         return queued
 
     async def _outages(
-        self, provider: str, kind: OutageKind, city_id: int, street_id: int, now: datetime
+        self,
+        provider: str,
+        kind: OutageKind,
+        city_id: int,
+        street_id: int,
+        buildings: set[str],
+        now: datetime,
     ) -> list[PlannedWork]:
         source = self._sources[provider]
         if kind is OutageKind.EMERGENCY:
-            return await source.emergency_outages(city_id, street_id)
-        return await source.planned_works(city_id, street_id, now)
+            return await source.emergency_outages(city_id, street_id, buildings)
+        return await source.planned_works(city_id, street_id, now, buildings)
 
 
 def _key(subscription: Subscription, kind: OutageKind, outage: PlannedWork) -> str:
