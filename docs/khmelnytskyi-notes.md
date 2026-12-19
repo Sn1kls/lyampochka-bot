@@ -15,7 +15,8 @@ Short version: everything is on `hoe.com.ua`, open, no Cloudflare. The address �
 | `hoe.com.ua/post/<slug>.html` | yes, schedules | one post per day, prose; slugs are not predictable (`prognoz-gpv-na-24-listopada-.html`, `pogodinni-vidkljuchennja-na-25-listopada.html`) |
 | `hoe.com.ua/page/pogodinni-vidkljuchennja` | maybe | the same text as the current day's post; when it flips to tomorrow is unknown |
 | `/Content/Uploads/GPV6/xls/Черги_на_відключення_<РЕМ>_23112026.xlsx` | only for checks | address → subqueue for each of 6 РЕМ (Kamianets-Podilskyi: 4569 rows, `settlement, street, "1, 10, 11а…", "1.1. підчерга"`); the date in the name changes on refresh |
-| `POST hoe.com.ua/shutdown/eventlist` | yes, current outages | emergency and planned rows per РЕМ with streets and houses (below) |
+| `POST hoe.com.ua/shutdown/eventlist` | maybe | emergency and planned rows per РЕМ with streets and houses (below) |
+| `POST hoe.com.ua/shutdown-events` | yes, current outages | the outages on one building, by the catalogue's street id and house (below) |
 | `poweron.hoe.com.ua`, `api.hoe.com.ua` | no | wildcard DNS to the same host, no API like Ternopil's |
 
 ## Server access
@@ -93,7 +94,17 @@ For outage pushes like Volyn's and Lviv's. The «Актуальні відклю
 - Answers 200 from the Mac and from the production server (2026-12-19), no challenge.
 - Fixtures: `hoe_eventlist_emergency.html` (two emergency rows), `hoe_eventlist_planned.html`, `hoe_eventlist_none.html`. Villages and streets are made up; cities, times and house tokens are real.
 
-Still open: what a second page looks like (`PageNumber`; no list was long enough), whether the street names match the catalogue's, and how late emergency rows appear (Volyn's were 1–4 h late).
+Still open for these lists: what a second page looks like (`PageNumber`; no list was long enough), whether the street names match the catalogue's, and how late emergency rows appear (Volyn's were 1–4 h late).
+
+### Outages on one building (the one to use)
+
+The «Відключення за адресою» page (`/shutdown/new`) asks for one building with the catalogue's own ids, like the queue lookup:
+
+- `POST https://hoe.com.ua/shutdown-events` with `X-Requested-With: XMLHttpRequest`, form `streetId=<catalogue street id>&house=<house name>`.
+- Outages: a table with columns «Вид робіт» («Аварійні»), «Тип відключення» («Аварійне»), «Черга (ГПВ)» («1.1»), «Черга (ГАВ)» («1»), «Початок» and «Кінець» as `19.12.2026 19:17`. Fixture `hoe_events_emergency.html` (вул. Соборна 29, Kamianets-Podilskyi, the same outage as the list's row).
+- None: a `div.alert` «За вказаною адресою відсутнє зареєстроване відключення…». Fixture `hoe_events_none.html` (house 1 of the same street).
+- No address in the answer, so the fixtures are kept as they came.
+- Why this one: one request per subscribed building (4 on 2026-12-19) instead of 6–12 per check, no РЕМ to work out (the catalogue has none) and no street or house matching. A planned row and other «Тип відключення» values are not seen yet.
 
 ## Fit with the code
 
