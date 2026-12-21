@@ -581,4 +581,4 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 
 - A false `SCHEDULE_STALE` for `krem:5.1` at 21:12. That evening the mirror began to commit a region's file only when its content changes, so `lastUpdated` stopped moving while its runs went on every 5 minutes.
 - It was more than noise: a poll that fails also shows «Дані могли застаріти», and a new subscriber to a queue would get no schedule until DTEK's next change.
-- Fix: a file over an hour old is trusted if the mirror had a successful run within the hour (`docs/kyiv-notes.md`).
+- Fix: a file over an hour old is trusted if a mirror run read the oblast within the hour (`docs/kyiv-notes.md`). The first version wanted the whole run green; the review showed that Rivne's failures alone would bring the false alert back.

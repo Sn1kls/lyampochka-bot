@@ -7,7 +7,7 @@ import httpx
 import pytest
 import respx
 
-from poweron.adapters.krem_mirror.client import RUNS_URL, URL, KremMirrorClient
+from poweron.adapters.krem_mirror.client import ACTIONS_URL, RUNS_URL, URL, KremMirrorClient
 from poweron.core.domain.models import KYIV, Address
 from poweron.core.ports import ApiSchemaError, SourceUnavailable
 from tests.conftest import load_fixture
@@ -71,17 +71,37 @@ async def test_half_hours_and_possible_outages(client: KremMirrorClient) -> None
 OLD_FILE = MIRROR | {"lastUpdated": (NOW - timedelta(hours=9)).isoformat()}
 
 
-def last_good_run(age: timedelta) -> dict[str, Any]:
-    return {"workflow_runs": [{"created_at": (NOW - age).isoformat()}]}
+def github_runs(*ages: int) -> None:
+    """Completed runs of the mirror, that many minutes old, newest first; ids are 1, 2, …"""
+    runs = [
+        {"id": number, "created_at": (NOW - timedelta(minutes=age)).isoformat()}
+        for number, age in enumerate(ages, 1)
+    ]
+    respx.get(RUNS_URL).respond(json={"workflow_runs": runs})
+
+
+def github_jobs(run: int, kyiv_step: str = "success", **others: str) -> respx.Route:
+    jobs = [
+        {
+            "name": "kyiv-region / Fetch and parse",
+            "conclusion": "failure" if kyiv_step == "failure" else "success",
+            "steps": [{"name": "Normalize the regional schedule", "conclusion": kyiv_step}],
+        },
+        {"name": "rivne / Fetch and parse", "conclusion": others.get("rivne", "success")},
+        {"name": "Assemble verified regions", "conclusion": others.get("publish", "skipped")},
+    ]
+    return respx.get(f"{ACTIONS_URL}/runs/{run}/jobs").respond(json={"jobs": jobs})
 
 
 @respx.mock
-async def test_an_old_file_is_current_while_the_mirror_keeps_running(
-    client: KremMirrorClient,
+@pytest.mark.parametrize("rivne", ["success", "failure"])
+async def test_an_old_file_is_current_while_the_mirror_reads_kyiv(
+    client: KremMirrorClient, rivne: str
 ) -> None:
     """The mirror commits the file only when the schedule changes."""
     respx.get(URL).respond(json=OLD_FILE)
-    respx.get(RUNS_URL).respond(json=last_good_run(timedelta(minutes=8)))
+    github_runs(8)
+    github_jobs(1, rivne=rivne)
 
     [schedule] = await client.fetch_schedules(ADDRESS, "krem:1.1")
 
@@ -89,16 +109,57 @@ async def test_an_old_file_is_current_while_the_mirror_keeps_running(
 
 
 @respx.mock
+async def test_one_failed_run_does_not_make_the_mirror_down(client: KremMirrorClient) -> None:
+    respx.get(URL).respond(json=OLD_FILE)
+    github_runs(3, 8)
+    github_jobs(1, kyiv_step="failure")
+    github_jobs(2)
+
+    assert len(await client.fetch_schedules(ADDRESS, "krem:1.1")) == 1
+
+
+@respx.mock
 async def test_a_frozen_mirror_is_a_down_source(client: KremMirrorClient) -> None:
     """Its file would otherwise pass for a schedule nobody changed."""
     route = respx.get(URL).respond(json=OLD_FILE)
-    runs = respx.get(RUNS_URL).respond(json=last_good_run(timedelta(minutes=61)))
+    github_runs(61)
 
     for queue in ("krem:1.1", "krem:1.2"):
-        with pytest.raises(SourceUnavailable, match="no good run since"):
+        with pytest.raises(SourceUnavailable, match="not updated since"):
             await client.fetch_schedules(ADDRESS, queue)
 
-    assert (route.call_count, runs.call_count) == (1, 1)
+    assert route.call_count == 1
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "outcome",
+    [{"kyiv_step": "failure"}, {"kyiv_step": "skipped"}, {"publish": "failure"}],
+    ids=str,
+)
+async def test_runs_that_do_not_read_or_publish_kyiv_do_not_count(
+    client: KremMirrorClient, outcome: dict[str, str]
+) -> None:
+    respx.get(URL).respond(json=OLD_FILE)
+    github_runs(3)
+    github_jobs(1, **outcome)
+
+    with pytest.raises(SourceUnavailable, match="not updated since"):
+        await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+
+@respx.mock
+async def test_a_known_good_run_outlives_a_github_failure(
+    client: KremMirrorClient, clock: FakeClock
+) -> None:
+    respx.get(URL).respond(json=OLD_FILE)
+    github_runs(8)
+    github_jobs(1)
+    await client.fetch_schedules(ADDRESS, "krem:1.1")
+    respx.get(RUNS_URL).respond(403)
+    await clock.sleep(300)
+
+    assert len(await client.fetch_schedules(ADDRESS, "krem:1.1")) == 1
 
 
 @respx.mock

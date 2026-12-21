@@ -7,7 +7,7 @@ from importlib.metadata import version
 from typing import Any
 
 import httpx
-from pydantic import AwareDatetime, BaseModel, Field, ValidationError, field_validator
+from pydantic import AwareDatetime, BaseModel, ValidationError, field_validator
 
 from poweron.adapters.paced_http import PacedHttp
 from poweron.core.domain.models import KYIV, Address, DaySchedule
@@ -17,10 +17,11 @@ from poweron.core.ports import ApiSchemaError, SourceError, SourceUnavailable
 
 # DTEK's own site challenges the server (docs/kyiv-notes.md), so schedules come from a mirror.
 URL = "https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json"
-RUNS_URL = (
-    "https://api.github.com/repos/uapowerguardkit/outage-data-ua"
-    "/actions/workflows/scheduled.yml/runs"
-)
+ACTIONS_URL = "https://api.github.com/repos/uapowerguardkit/outage-data-ua/actions"
+RUNS_URL = f"{ACTIONS_URL}/workflows/scheduled.yml/runs"
+RUNS_CHECKED = 3  # anonymous calls are limited to 60 an hour, and each run costs one more
+FETCH_JOB = " / Fetch and parse"
+KYIV_JOB, KYIV_STEP = f"kyiv-region{FETCH_JOB}", "Normalize the regional schedule"
 CACHE_SECONDS = 60.0
 # The mirror runs every 5 minutes but commits the file only when the schedule changes. A frozen
 # file looks like a fine schedule, so an old one needs a recent good run behind it.
@@ -62,11 +63,36 @@ class _Mirror(BaseModel):
 
 
 class _Run(BaseModel):
+    id: int
     created_at: AwareDatetime
 
 
 class _Runs(BaseModel):
-    workflow_runs: list[_Run] = Field(min_length=1)
+    workflow_runs: list[_Run]
+
+
+class _Step(BaseModel):
+    name: str
+    conclusion: str | None
+
+
+class _Job(_Step):
+    steps: list[_Step] = []
+
+
+class _Jobs(BaseModel):
+    jobs: list[_Job]
+
+    def read_kyiv(self) -> bool:
+        """Kyiv oblast was read and nothing shared broke; another region may have failed."""
+        return any(
+            job.name == KYIV_JOB
+            and any(step.name == KYIV_STEP and step.conclusion == "success" for step in job.steps)
+            for job in self.jobs
+        ) and all(
+            job.conclusion in ("success", "skipped") or job.name.endswith(FETCH_JOB)
+            for job in self.jobs
+        )
 
 
 class KremMirrorClient:
@@ -92,6 +118,7 @@ class KremMirrorClient:
         self._cache_lock = asyncio.Lock()
         self._current: tuple[float, _Fact | SourceError] | None = None
         self._newest: _Mirror | None = None
+        self._good_run_at: datetime | None = None
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -149,22 +176,37 @@ class KremMirrorClient:
             mirror = self._newest
         if mirror.lastUpdated <= self._now():  # a wrong time ahead would shut out later copies
             self._newest = mirror
-        if self._now() - mirror.lastUpdated > MAX_AGE:
-            last_run = await self._last_good_run()
-            if self._now() - last_run > MAX_AGE:
-                raise SourceUnavailable(f"krem mirror: no good run since {last_run}")
+        if not self._recent(mirror.lastUpdated) and not await self._runs_well():
+            raise SourceUnavailable(
+                f"krem mirror: not updated since {mirror.lastUpdated}, no good run in {MAX_AGE}"
+            )
         return mirror.fact
 
-    async def _last_good_run(self) -> datetime:
-        """A run is a success only when every region was read, Kyiv oblast included."""
+    def _recent(self, moment: datetime | None) -> bool:
+        return moment is not None and self._now() - moment <= MAX_AGE
+
+    async def _runs_well(self) -> bool:
+        """GitHub is asked only once the last good run known is too old."""
+        if self._recent(self._good_run_at):
+            return True
+        query = {"branch": "main", "status": "completed", "per_page": RUNS_CHECKED}
+        for run in (await self._github(RUNS_URL, query, _Runs)).workflow_runs:
+            if not self._recent(run.created_at):
+                break
+            jobs = await self._github(f"{ACTIONS_URL}/runs/{run.id}/jobs", {"per_page": 100}, _Jobs)
+            if jobs.read_kyiv():
+                self._good_run_at = run.created_at
+                return True
+        return False
+
+    async def _github[Answer: BaseModel](
+        self, url: str, query: dict[str, Any], answer: type[Answer]
+    ) -> Answer:
         response = await self._http.get(
-            RUNS_URL,
-            {"branch": "main", "status": "success", "per_page": 1},
-            {"Accept": "application/vnd.github+json"},
-            json=True,
+            url, query, {"Accept": "application/vnd.github+json"}, json=True
         )
         try:
-            return _Runs.model_validate(response.json()).workflow_runs[0].created_at
+            return answer.model_validate(response.json())
         except ValidationError as error:
             raise ApiSchemaError.from_validation("krem mirror runs", error) from None
 

@@ -31,7 +31,7 @@ oblenergo ──fetch──▶ Polling ──version + outbox rows (one transact
 | `adapters/voe_api/` | Volyn: archive PNGs decoded from pixels (`image.py`) |
 | `adapters/loe_api/` | Lviv: schedule text per group (`schedule.py`) and the catalogue, both live from the oblenergo's APIs |
 | `adapters/yasno_api/` | Dnipropetrovsk (two operators) and Kyiv city: schedules and the search-only catalogue from YASNO's JSON API (`client.py`); one `YasnoClient` per `YasnoRegion`, one shared `PacedHttp` |
-| `adapters/krem_mirror/` | Kyiv oblast: schedules from a public GitHub mirror of DTEK's site; a file over an hour old with no successful mirror run in the last hour counts as a down source. No catalogue |
+| `adapters/krem_mirror/` | Kyiv oblast: schedules from a public GitHub mirror of DTEK's site; a file over an hour old counts as a down source unless a mirror run read the oblast within the hour (GitHub's API). No catalogue |
 | `adapters/hoe_api/` | Khmelnytskyi: schedules read from the oblenergo's daily prose posts (`schedule.py`), the site's «Перевірити чергу» lookup and the outages on one building (`client.py`) |
 | `adapters/paced_http.py` | shared by `voe_api`, `loe_api`, `yasno_api`, `krem_mirror` and `hoe_api`: requests at most once a second (a form POST too), with retries |
 | `adapters/db/` | `tables.py`, `repository.py` (`SqlRepository`), `voe_catalog.py` (Volyn `CatalogSource` over the imported table), `voe_outages.py` (Volyn outages snapshot from the Mac), Alembic `migrations/` |
