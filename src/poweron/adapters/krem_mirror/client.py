@@ -27,7 +27,6 @@ CACHE_SECONDS = 60.0
 # The mirror runs every 5 minutes but commits the file only when the schedule changes. A frozen
 # file looks like a fine schedule, so an old one needs a recent good run behind it.
 MAX_AGE = timedelta(hours=1)
-MAX_UNCHANGED = timedelta(hours=25)  # the file holds today's date, so it changes daily
 OFF, ON, POSSIBLE = "1", "0", "10"
 # An hour's two half-hour slots, by DTEK's legend (`preset.time_type`).
 HOUR_CODES = {
@@ -66,6 +65,7 @@ class _Mirror(BaseModel):
 
 class _Run(BaseModel):
     id: int
+    conclusion: str | None
     created_at: AwareDatetime
 
 
@@ -185,8 +185,9 @@ class KremMirrorClient:
             mirror = self._newest
         if mirror.lastUpdated <= self._now():  # a wrong time ahead would shut out later copies
             self._newest = mirror
-        unchanged = self._now() - mirror.lastUpdated
-        if unchanged > MAX_UNCHANGED or (unchanged > MAX_AGE and not await self._runs_well()):
+        # The file holds today's date, so the first run after midnight always changes it.
+        todays = mirror.lastUpdated.astimezone(KYIV).date() == self._now().astimezone(KYIV).date()
+        if not self._recent(mirror.lastUpdated) and not (todays and await self._runs_well()):
             raise SourceUnavailable(
                 f"krem mirror: not updated since {mirror.lastUpdated}, "
                 f"last good run known: {self._good_run_at}"
@@ -204,7 +205,7 @@ class KremMirrorClient:
         for run in (await self._github(RUNS_URL, query, _Runs)).workflow_runs:
             if not self._recent(run.created_at):
                 break
-            if run.id in self._bad_runs:
+            if run.id in self._bad_runs or run.conclusion not in ("success", "failure"):
                 continue
             jobs = await self._github(f"{ACTIONS_URL}/runs/{run.id}/jobs", {"per_page": 100}, _Jobs)
             if jobs.read_kyiv():

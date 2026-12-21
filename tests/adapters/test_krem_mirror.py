@@ -71,10 +71,14 @@ async def test_half_hours_and_possible_outages(client: KremMirrorClient) -> None
 OLD_FILE = MIRROR | {"lastUpdated": (NOW - timedelta(hours=9)).isoformat()}
 
 
-def github_runs(*ages: int) -> None:
+def github_runs(*ages: int, conclusion: str = "success") -> None:
     """Completed runs of the mirror, that many minutes old, newest first; ids are 1, 2, …"""
     runs = [
-        {"id": number, "created_at": (NOW - timedelta(minutes=age)).isoformat()}
+        {
+            "id": number,
+            "conclusion": conclusion,
+            "created_at": (NOW - timedelta(minutes=age)).isoformat(),
+        }
         for number, age in enumerate(ages, 1)
     ]
 
@@ -142,10 +146,21 @@ async def test_a_bad_run_is_asked_about_once(client: KremMirrorClient, clock: Fa
 
 
 @respx.mock
-async def test_a_file_older_than_a_day_is_not_trusted(client: KremMirrorClient) -> None:
-    """Its date changes daily, so a mirror that runs well has failed to publish it."""
-    old = MIRROR | {"lastUpdated": (NOW - timedelta(hours=26)).isoformat()}
-    respx.get(URL).respond(json=old)
+async def test_a_cancelled_run_does_not_count(client: KremMirrorClient) -> None:
+    """It may stop after reading Kyiv oblast and before publishing it."""
+    respx.get(URL).respond(json=OLD_FILE)
+    github_runs(3, conclusion="cancelled")
+    github_jobs(1)
+
+    with pytest.raises(SourceUnavailable, match="not updated since"):
+        await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+
+@respx.mock
+async def test_yesterdays_file_is_not_trusted(client: KremMirrorClient) -> None:
+    """The first run after midnight changes its date, so the mirror has failed to publish it."""
+    yesterday = MIRROR | {"lastUpdated": "2026-12-16T23:50:00+02:00"}
+    respx.get(URL).respond(json=yesterday)
     github_runs(3)
     github_jobs(1)
 
