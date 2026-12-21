@@ -19,13 +19,15 @@ from poweron.core.ports import ApiSchemaError, SourceError, SourceUnavailable
 URL = "https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json"
 ACTIONS_URL = "https://api.github.com/repos/uapowerguardkit/outage-data-ua/actions"
 RUNS_URL = f"{ACTIONS_URL}/workflows/scheduled.yml/runs"
-RUNS_CHECKED = 3  # anonymous calls are limited to 60 an hour, and each run costs one more
-FETCH_JOB = " / Fetch and parse"
+RUNS_CHECKED = 12  # an hour of them
+FETCH_JOB, RENDER_JOB = " / Fetch and parse", "Render "
 KYIV_JOB, KYIV_STEP = f"kyiv-region{FETCH_JOB}", "Normalize the regional schedule"
+KYIV_RENDER_JOB = f"{RENDER_JOB}kyiv-region"
 CACHE_SECONDS = 60.0
 # The mirror runs every 5 minutes but commits the file only when the schedule changes. A frozen
 # file looks like a fine schedule, so an old one needs a recent good run behind it.
 MAX_AGE = timedelta(hours=1)
+MAX_UNCHANGED = timedelta(hours=25)  # the file holds today's date, so it changes daily
 OFF, ON, POSSIBLE = "1", "0", "10"
 # An hour's two half-hour slots, by DTEK's legend (`preset.time_type`).
 HOUR_CODES = {
@@ -90,9 +92,15 @@ class _Jobs(BaseModel):
             and any(step.name == KYIV_STEP and step.conclusion == "success" for step in job.steps)
             for job in self.jobs
         ) and all(
-            job.conclusion in ("success", "skipped") or job.name.endswith(FETCH_JOB)
+            job.conclusion in ("success", "skipped") or _of_another_region(job.name)
             for job in self.jobs
         )
+
+
+def _of_another_region(job: str) -> bool:
+    return job not in (KYIV_JOB, KYIV_RENDER_JOB) and (
+        job.endswith(FETCH_JOB) or job.startswith(RENDER_JOB)
+    )
 
 
 class KremMirrorClient:
@@ -119,6 +127,7 @@ class KremMirrorClient:
         self._current: tuple[float, _Fact | SourceError] | None = None
         self._newest: _Mirror | None = None
         self._good_run_at: datetime | None = None
+        self._bad_runs: set[int] = set()  # asked about once: GitHub allows 60 calls an hour
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -176,9 +185,11 @@ class KremMirrorClient:
             mirror = self._newest
         if mirror.lastUpdated <= self._now():  # a wrong time ahead would shut out later copies
             self._newest = mirror
-        if not self._recent(mirror.lastUpdated) and not await self._runs_well():
+        unchanged = self._now() - mirror.lastUpdated
+        if unchanged > MAX_UNCHANGED or (unchanged > MAX_AGE and not await self._runs_well()):
             raise SourceUnavailable(
-                f"krem mirror: not updated since {mirror.lastUpdated}, no good run in {MAX_AGE}"
+                f"krem mirror: not updated since {mirror.lastUpdated}, "
+                f"last good run known: {self._good_run_at}"
             )
         return mirror.fact
 
@@ -193,10 +204,13 @@ class KremMirrorClient:
         for run in (await self._github(RUNS_URL, query, _Runs)).workflow_runs:
             if not self._recent(run.created_at):
                 break
+            if run.id in self._bad_runs:
+                continue
             jobs = await self._github(f"{ACTIONS_URL}/runs/{run.id}/jobs", {"per_page": 100}, _Jobs)
             if jobs.read_kyiv():
                 self._good_run_at = run.created_at
                 return True
+            self._bad_runs.add(run.id)
         return False
 
     async def _github[Answer: BaseModel](

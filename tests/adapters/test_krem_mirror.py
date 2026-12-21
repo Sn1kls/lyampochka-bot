@@ -77,7 +77,12 @@ def github_runs(*ages: int) -> None:
         {"id": number, "created_at": (NOW - timedelta(minutes=age)).isoformat()}
         for number, age in enumerate(ages, 1)
     ]
-    respx.get(RUNS_URL).respond(json={"workflow_runs": runs})
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked = int(request.url.params["per_page"])
+        return httpx.Response(200, json={"workflow_runs": runs[:asked]})
+
+    respx.get(RUNS_URL).mock(side_effect=answer)
 
 
 def github_jobs(run: int, kyiv_step: str = "success", **others: str) -> respx.Route:
@@ -88,20 +93,22 @@ def github_jobs(run: int, kyiv_step: str = "success", **others: str) -> respx.Ro
             "steps": [{"name": "Normalize the regional schedule", "conclusion": kyiv_step}],
         },
         {"name": "rivne / Fetch and parse", "conclusion": others.get("rivne", "success")},
+        {"name": "Render rivne", "conclusion": others.get("render_rivne", "success")},
+        {"name": "Render kyiv-region", "conclusion": others.get("render_kyiv", "success")},
         {"name": "Assemble verified regions", "conclusion": others.get("publish", "skipped")},
     ]
     return respx.get(f"{ACTIONS_URL}/runs/{run}/jobs").respond(json={"jobs": jobs})
 
 
 @respx.mock
-@pytest.mark.parametrize("rivne", ["success", "failure"])
+@pytest.mark.parametrize("others", [{}, {"rivne": "failure"}, {"render_rivne": "failure"}], ids=str)
 async def test_an_old_file_is_current_while_the_mirror_reads_kyiv(
-    client: KremMirrorClient, rivne: str
+    client: KremMirrorClient, others: dict[str, str]
 ) -> None:
     """The mirror commits the file only when the schedule changes."""
     respx.get(URL).respond(json=OLD_FILE)
     github_runs(8)
-    github_jobs(1, rivne=rivne)
+    github_jobs(1, **others)
 
     [schedule] = await client.fetch_schedules(ADDRESS, "krem:1.1")
 
@@ -109,13 +116,41 @@ async def test_an_old_file_is_current_while_the_mirror_reads_kyiv(
 
 
 @respx.mock
-async def test_one_failed_run_does_not_make_the_mirror_down(client: KremMirrorClient) -> None:
+async def test_a_good_run_within_the_hour_is_enough(client: KremMirrorClient) -> None:
     respx.get(URL).respond(json=OLD_FILE)
-    github_runs(3, 8)
-    github_jobs(1, kyiv_step="failure")
-    github_jobs(2)
+    github_runs(3, 8, 13, 18, 55)
+    for run in range(1, 5):
+        github_jobs(run, kyiv_step="failure")
+    github_jobs(5)
 
     assert len(await client.fetch_schedules(ADDRESS, "krem:1.1")) == 1
+
+
+@respx.mock
+async def test_a_bad_run_is_asked_about_once(client: KremMirrorClient, clock: FakeClock) -> None:
+    """Anonymous GitHub calls are limited to 60 an hour."""
+    respx.get(URL).respond(json=OLD_FILE)
+    github_runs(3)
+    jobs = github_jobs(1, kyiv_step="failure")
+
+    for _ in range(2):
+        with pytest.raises(SourceUnavailable):
+            await client.fetch_schedules(ADDRESS, "krem:1.1")
+        await clock.sleep(300)
+
+    assert jobs.call_count == 1
+
+
+@respx.mock
+async def test_a_file_older_than_a_day_is_not_trusted(client: KremMirrorClient) -> None:
+    """Its date changes daily, so a mirror that runs well has failed to publish it."""
+    old = MIRROR | {"lastUpdated": (NOW - timedelta(hours=26)).isoformat()}
+    respx.get(URL).respond(json=old)
+    github_runs(3)
+    github_jobs(1)
+
+    with pytest.raises(SourceUnavailable, match="not updated since"):
+        await client.fetch_schedules(ADDRESS, "krem:1.1")
 
 
 @respx.mock
@@ -134,7 +169,12 @@ async def test_a_frozen_mirror_is_a_down_source(client: KremMirrorClient) -> Non
 @respx.mock
 @pytest.mark.parametrize(
     "outcome",
-    [{"kyiv_step": "failure"}, {"kyiv_step": "skipped"}, {"publish": "failure"}],
+    [
+        {"kyiv_step": "failure"},
+        {"kyiv_step": "skipped"},
+        {"render_kyiv": "failure"},
+        {"publish": "failure"},
+    ],
     ids=str,
 )
 async def test_runs_that_do_not_read_or_publish_kyiv_do_not_count(
