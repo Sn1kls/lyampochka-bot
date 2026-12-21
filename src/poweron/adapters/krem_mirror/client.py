@@ -7,7 +7,7 @@ from importlib.metadata import version
 from typing import Any
 
 import httpx
-from pydantic import AwareDatetime, BaseModel, ValidationError, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, ValidationError, field_validator
 
 from poweron.adapters.paced_http import PacedHttp
 from poweron.core.domain.models import KYIV, Address, DaySchedule
@@ -17,8 +17,13 @@ from poweron.core.ports import ApiSchemaError, SourceError, SourceUnavailable
 
 # DTEK's own site challenges the server (docs/kyiv-notes.md), so schedules come from a mirror.
 URL = "https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json"
+RUNS_URL = (
+    "https://api.github.com/repos/uapowerguardkit/outage-data-ua"
+    "/actions/workflows/scheduled.yml/runs"
+)
 CACHE_SECONDS = 60.0
-# The mirror commits every 5 minutes. A frozen file looks like a fine schedule, so its age counts.
+# The mirror runs every 5 minutes but commits the file only when the schedule changes. A frozen
+# file looks like a fine schedule, so an old one needs a recent good run behind it.
 MAX_AGE = timedelta(hours=1)
 OFF, ON, POSSIBLE = "1", "0", "10"
 # An hour's two half-hour slots, by DTEK's legend (`preset.time_type`).
@@ -52,8 +57,16 @@ class _Fact(BaseModel):
 
 
 class _Mirror(BaseModel):
-    lastUpdated: AwareDatetime  # stays behind when the mirror fails to read DTEK's site
+    lastUpdated: AwareDatetime  # when the schedule last changed, not when it was last checked
     fact: _Fact
+
+
+class _Run(BaseModel):
+    created_at: AwareDatetime
+
+
+class _Runs(BaseModel):
+    workflow_runs: list[_Run] = Field(min_length=1)
 
 
 class KremMirrorClient:
@@ -137,8 +150,23 @@ class KremMirrorClient:
         if mirror.lastUpdated <= self._now():  # a wrong time ahead would shut out later copies
             self._newest = mirror
         if self._now() - mirror.lastUpdated > MAX_AGE:
-            raise SourceUnavailable(f"krem mirror: not updated since {mirror.lastUpdated}")
+            last_run = await self._last_good_run()
+            if self._now() - last_run > MAX_AGE:
+                raise SourceUnavailable(f"krem mirror: no good run since {last_run}")
         return mirror.fact
+
+    async def _last_good_run(self) -> datetime:
+        """A run is a success only when every region was read, Kyiv oblast included."""
+        response = await self._http.get(
+            RUNS_URL,
+            {"branch": "main", "status": "success", "per_page": 1},
+            {"Accept": "application/vnd.github+json"},
+            json=True,
+        )
+        try:
+            return _Runs.model_validate(response.json()).workflow_runs[0].created_at
+        except ValidationError as error:
+            raise ApiSchemaError.from_validation("krem mirror runs", error) from None
 
 
 def _published_at(update: str) -> datetime:

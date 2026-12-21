@@ -48,10 +48,11 @@ How it is built:
 - Provider and region `krem`, shown as «Київська».
 - **The queue is picked by hand** (owner's decision): `/add` links to DTEK's site, where the user looks the queue up, and shows the 12 queues (`queues_of` in `providers.py`). No settlement, street or house is asked. The subscription has an empty street, and the queue stands in the building's place («черга 2.1»), so a second queue is a second address and the same one is refused.
 - **Schedules** from the mirror (`adapters/krem_mirror`), one file for all groups. DTEK's hour values become half-hour codes; the possible ones (`maybe`, `mfirst`, `msecond`) become «можливе» 🟡. They are in DTEK's legend but were not seen in a daily schedule, so `has_switching` stays false: no `remind_exact` setting, and a reminder would come before the possible outage.
-- **A frozen mirror is a down source**: `lastUpdated` older than an hour raises `SourceUnavailable`, so `SCHEDULE_STALE` reaches the admin. The file itself would pass for an unchanged schedule. A group missing from a published day is an `ApiSchemaError`, but an unreadable tomorrow does not hide today. A copy older than the one already read (GitHub's caches) is ignored.
+- **A frozen mirror is a down source**: since 2026-12-21 18:03 UTC the mirror commits the file only when its content changes, so an old `lastUpdated` alone means nothing. When it is over an hour old, the client asks GitHub's API for the last successful run of the mirror's `scheduled.yml`; none within an hour raises `SourceUnavailable`, so `SCHEDULE_STALE` reaches the admin. The file itself would pass for an unchanged schedule. A group missing from a published day is an `ApiSchemaError`, but an unreadable tomorrow does not hide today. A copy older than the one already read (GitHub's caches) is ignored.
 
 Known limits:
 
 - The mirror is someone else's: on 3 December its runs stopped at GitHub's repository size limit, and later its address changed. While it is down, the oblast gets no new schedules.
 - A changed queue is not noticed: `SubqueueChecker` has nobody to ask. The confirmation says so.
+- A mirror run fails when any region fails, so another region broken for over an hour also looks like a down source here. Anonymous GitHub API calls are limited to 60 an hour per IP; the poll needs 12.
 - Emergency shutdowns are only free text in the mirror (`attention`, e.g. «В частині Бучанського району застосовуються екстрені відключення»); the bot does not show them.

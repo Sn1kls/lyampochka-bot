@@ -7,7 +7,7 @@ import httpx
 import pytest
 import respx
 
-from poweron.adapters.krem_mirror.client import URL, KremMirrorClient
+from poweron.adapters.krem_mirror.client import RUNS_URL, URL, KremMirrorClient
 from poweron.core.domain.models import KYIV, Address
 from poweron.core.ports import ApiSchemaError, SourceUnavailable
 from tests.conftest import load_fixture
@@ -68,17 +68,48 @@ async def test_half_hours_and_possible_outages(client: KremMirrorClient) -> None
     ]
 
 
+OLD_FILE = MIRROR | {"lastUpdated": (NOW - timedelta(hours=9)).isoformat()}
+
+
+def last_good_run(age: timedelta) -> dict[str, Any]:
+    return {"workflow_runs": [{"created_at": (NOW - age).isoformat()}]}
+
+
+@respx.mock
+async def test_an_old_file_is_current_while_the_mirror_keeps_running(
+    client: KremMirrorClient,
+) -> None:
+    """The mirror commits the file only when the schedule changes."""
+    respx.get(URL).respond(json=OLD_FILE)
+    respx.get(RUNS_URL).respond(json=last_good_run(timedelta(minutes=8)))
+
+    [schedule] = await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    assert schedule.day == date(2026, 12, 17)
+
+
 @respx.mock
 async def test_a_frozen_mirror_is_a_down_source(client: KremMirrorClient) -> None:
     """Its file would otherwise pass for a schedule nobody changed."""
-    frozen = MIRROR | {"lastUpdated": (NOW - timedelta(minutes=61)).isoformat()}
-    route = respx.get(URL).respond(json=frozen)
+    route = respx.get(URL).respond(json=OLD_FILE)
+    runs = respx.get(RUNS_URL).respond(json=last_good_run(timedelta(minutes=61)))
 
     for queue in ("krem:1.1", "krem:1.2"):
-        with pytest.raises(SourceUnavailable, match="not updated since"):
+        with pytest.raises(SourceUnavailable, match="no good run since"):
             await client.fetch_schedules(ADDRESS, queue)
 
-    assert route.call_count == 1
+    assert (route.call_count, runs.call_count) == (1, 1)
+
+
+@respx.mock
+async def test_an_old_file_is_not_trusted_when_the_runs_are_unknown(
+    client: KremMirrorClient,
+) -> None:
+    respx.get(URL).respond(json=OLD_FILE)
+    respx.get(RUNS_URL).respond(403)
+
+    with pytest.raises(SourceUnavailable, match="HTTP 403"):
+        await client.fetch_schedules(ADDRESS, "krem:1.1")
 
 
 @respx.mock
