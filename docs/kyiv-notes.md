@@ -23,7 +23,7 @@ Known limits:
 
 - Names of three or more words are searched only as typed: «Гетьмана Павла Скоропадського» misses «Скоропадського Павла Гетьмана»; the surname alone finds it.
 - A street type typed in full («бульвар Шевченка») finds nothing, as everywhere: only short prefixes are dropped.
-- The rest as for Dnipropetrovsk: 20 items per search, no outages by building, no planned works, `EmergencyShutdowns` not seen live.
+- The rest as for Dnipropetrovsk: 20 items per search, no outages by building, no planned works, `EmergencyShutdowns` first seen live on 2026-12-22 (`docs/dnipro-notes.md`).
 
 ## Kyiv oblast
 
