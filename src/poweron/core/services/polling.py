@@ -8,7 +8,6 @@ from typing import Any
 
 from poweron.core.domain.diff import ScheduleChange, data_hash, schedule_change
 from poweron.core.domain.models import (
-    KYIV,
     Address,
     AlertKind,
     DaySchedule,
@@ -232,13 +231,9 @@ class Polling:
     ) -> list[OutboxMessage]:
         transition = f"{'new' if previous is None else previous.fetched_at.isoformat()}:{digest}"
         if schedule.slots == SUSPENDED_DAY:
-            # A new day of the same shutdowns is not worth a push at midnight.
-            today = now.astimezone(KYIV).date()
-            if (
-                previous is None
-                and schedule.day == today
-                and await self._suspended_the_day_before(schedule)
-            ):
+            # A new day of the same shutdowns cancels nothing: no push at midnight, when YASNO
+            # adds the next tomorrow already suspended.
+            if previous is None and await self._suspended_the_day_before(schedule):
                 return []
             return _messages(
                 MessageKind.SCHEDULE_SUSPENDED,
