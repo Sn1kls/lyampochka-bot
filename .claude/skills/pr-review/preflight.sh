@@ -53,10 +53,6 @@ CHECKS="$WORK/checks.ndjson"
 : > "$CHECKS"
 
 git diff --name-only --diff-filter=d "$RANGE" > "$FILES"
-if [ ! -s "$FILES" ]; then
-  jq -nc --arg base "$BASE" '{halt: null, base: $base, files: [], findings: [], checks: []}'
-  exit 0
-fi
 
 # file <TAB> new-side line <TAB> content, for every added line.
 git diff -U0 --diff-filter=d "$RANGE" | awk '
@@ -98,12 +94,14 @@ check_secrets() {
   emit_check secret-scan
 }
 
+# Alembic finds a revision by the id inside the file, so a pure rename is fine; it reads no subfolders.
 check_migration_edits() {
   while IFS= read -r file; do
-    emit_finding migration-edit CRITICAL bug "Existing migration was edited" "$file" 1 \
-      "This Alembic revision already exists on the base branch. Databases that applied it (production) will not run it again, so the schema in code and the real schema diverge." \
-      "Revert the edit and add a new revision with 'alembic revision'."
-  done < <(git diff --name-status "$RANGE" | awk -F'\t' '$1 ~ /^M/ && $2 ~ /^src\/poweron\/adapters\/db\/migrations\/versions\/.*[.]py$/ { print $2 }')
+    emit_finding migration-edit CRITICAL bug "Existing migration was edited or removed" "$file" 1 \
+      "This Alembic revision already exists on the base branch. Databases that applied it (production) will not run an edited one again, so the schemas diverge, and alembic cannot upgrade them when the revision is gone." \
+      "Restore the file and add a new revision with 'alembic revision'."
+  done < <(git diff --name-status "$RANGE" | awk -F'\t' -v migration='^src/poweron/adapters/db/migrations/versions/[^/]+[.]py$' \
+    '$1 ~ /^[MDR]/ && $2 ~ migration && !($1 == "R100" && $3 ~ migration) { print $2 }')
   emit_check migration-edit
 }
 
