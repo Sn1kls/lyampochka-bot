@@ -4,6 +4,7 @@ Runs in the `publish` job of .github/workflows/ai-pr-review.yml, which holds a
 write-scoped GITHUB_TOKEN and no LLM key. Everything here is deterministic: the
 model decided what it found, this script decides what reaches the PR.
 
+- The verdict and the counts come from the findings' severities, not from the model.
 - CRITICAL findings, and WARNING findings with confidence >= INLINE_MIN_CONFIDENCE,
   become inline comments in one review with event=COMMENT, at most INLINE_LIMIT,
   and only on lines GitHub accepts (the new side of a diff hunk).
@@ -11,7 +12,7 @@ model decided what it found, this script decides what reaches the PR.
   posted again, unless the bot itself resolved that thread and the finding came back.
   A thread a human resolved stays resolved: that is a decision, not noise.
 - Bot threads whose finding is no longer reported are resolved, but only after a
-  complete review; a failed run resolves nothing.
+  complete review; a failed or `incomplete` one resolves nothing.
 - Everything lands in one summary comment that is edited in place on every run.
 
 Stdlib only, so the job needs no dependency install.
@@ -25,6 +26,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ai_review_stats  # noqa: E402
@@ -39,11 +41,6 @@ INLINE_LIMIT = 8
 INLINE_MIN_CONFIDENCE = 0.8
 SEVERITY_ORDER = {"CRITICAL": 0, "WARNING": 1, "SUGGESTION": 2}
 SEVERITY_ICON = {"CRITICAL": "🔴", "WARNING": "🟡", "SUGGESTION": "🔵"}
-VERDICT_TEXT = {
-    "request_changes": "🔴 **Would request changes** — critical issues found",
-    "comment": "🟡 **Comments** — nothing critical, some points worth a look",
-    "approve": "🟢 **Looks good** — no issues found",
-}
 # The review job's agent can read its own environment; a prompt-injected PR could ask it to
 # echo the Anthropic key into the report, and this job would post it.
 SECRET = re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}")
@@ -172,20 +169,28 @@ def escape_cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
+def verdict_text(report, counts):
+    if report.get("incomplete"):
+        return "⚠️ **Review incomplete** — no verdict, see below"
+    if counts["CRITICAL"]:
+        return "🔴 **Would request changes** — critical issues found"
+    if counts:
+        return "🟡 **Comments** — nothing critical, some points worth a look"
+    return "🟢 **Looks good** — no issues found"
+
+
 def render_summary(report, status, *, head_sha, model, run_url, resolved=0, stats=None):
-    counts = report.get("counts", {})
     findings = sort_findings(report.get("findings", []))
+    counts = Counter(finding["severity"] for finding in findings)
     out = [
         SUMMARY_MARKER,
         "## Automated review",
         "",
-        "⚠️ **Review incomplete** — no verdict, see below"
-        if report.get("incomplete")
-        else VERDICT_TEXT.get(report.get("verdict"), report.get("verdict", "")),
+        verdict_text(report, counts),
         "",
         " · ".join(
-            f"{SEVERITY_ICON[s]} {counts.get(s, 0)} {s.lower()}"
-            for s in ("CRITICAL", "WARNING", "SUGGESTION")
+            f"{icon} {counts[severity]} {severity.lower()}"
+            for severity, icon in SEVERITY_ICON.items()
         ),
         "",
         report.get("summary_markdown", "").strip(),
@@ -436,9 +441,7 @@ def publish(gh, pr_number, report, *, head_sha, model, run_url, stats=None, dry_
 def failure_report(reason):
     return {
         "incomplete": True,
-        "verdict": "comment",
         "summary_markdown": f"⚠️ The review did not complete: {reason}",
-        "counts": {"CRITICAL": 0, "WARNING": 0, "SUGGESTION": 0},
         "checks": [],
         "findings": [],
     }
