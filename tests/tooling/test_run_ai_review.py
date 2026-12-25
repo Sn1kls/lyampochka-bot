@@ -27,7 +27,7 @@ ENVIRONMENT = {
     "HEAD_SHA": "ce6ab670",
     "AI_REVIEW_MODEL": "claude-sonnet-5-5",
 }
-REPORT = {"verdict": "comment", "summary_markdown": "ok", "findings": []}
+REPORT = {"incomplete": False, "checks": [], "summary_markdown": "ok", "findings": []}
 
 
 class AssistantMessage:
