@@ -50,7 +50,7 @@ Package manager is uv only, never pip. Python 3.14 (fallback 3.13, see SPEC §10
 Ports and adapters (SPEC §3). Package root `src/poweron/`.
 
 - `core/` (domain + services + ports) imports only stdlib and pydantic. Never aiogram, httpx, SQLAlchemy, or anything in `adapters/`.
-- Client adapters (`adapters/telegram`, later `adapters/http_api`) call only `core.services`. Never the repository or the toe API directly.
+- Client adapters (`adapters/telegram`, later `adapters/http_api`) call only `core.services`. Never the repository or a source adapter directly.
 - Services take and return domain models and the internal `user_id`. Never `chat_id`, never aiogram objects. The exceptions are `Subscriptions.register`, which maps an external identity and its delivery address to the internal `user_id`, and `Subscriptions.find_user`, which looks that `user_id` up by the external identity. `Feedback` also takes opaque channel strings (`refs`, the rate-limit `sender`) that core never parses or stores beyond what it needs.
 - `core` emits structured events into the `outbox`; channel notifiers render them. No human-readable text in `core`.
 - Only the energy-company source adapters (`toe_api`, `voe_api` and the others in `docs/ARCHITECTURE.md`) know a source's endpoints, headers and raw responses; validate everything with pydantic, raise `ApiSchemaError` on mismatch.
