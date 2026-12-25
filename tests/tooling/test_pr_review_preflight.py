@@ -8,6 +8,7 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / ".claude" / "skills" / "pr-review" / "preflight.sh"
 MIGRATION = "src/poweron/adapters/db/migrations/versions/0001_initial.py"
+ARCHIVED = MIGRATION.replace("versions/", "versions/archive/")
 
 pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="preflight needs jq")
 
@@ -90,6 +91,27 @@ def test_editing_an_applied_migration_is_critical_and_flags_the_check(repo):
     ]
 
 
+@pytest.mark.parametrize("new_path", [None, "0001_initial.py", ARCHIVED])
+def test_a_removed_or_moved_out_migration_is_critical(repo, new_path):
+    if new_path is None:
+        git(repo, "rm", "-q", MIGRATION)
+    else:
+        (repo / new_path).parent.mkdir(parents=True, exist_ok=True)
+        git(repo, "mv", MIGRATION, new_path)
+    git(repo, "commit", "-q", "-m", "drop the migration")
+
+    [finding] = findings_of(run_preflight(repo), "migration-edit")
+
+    assert (finding["severity"], finding["file"]) == ("CRITICAL", MIGRATION)
+
+
+def test_a_renamed_migration_is_fine_because_alembic_reads_the_id_inside(repo):
+    git(repo, "mv", MIGRATION, MIGRATION.replace("initial", "first"))
+    git(repo, "commit", "-q", "-m", "rename the migration")
+
+    assert findings_of(run_preflight(repo), "migration-edit") == []
+
+
 def test_a_new_migration_is_fine(repo):
     commit(repo, "src/poweron/adapters/db/migrations/versions/0002_next.py", "revision = '0002'\n")
 
@@ -111,6 +133,17 @@ def test_the_patch_leaves_out_fixtures_but_lists_them(repo):
 
     assert "tests/fixtures/schedule.json" in report["files"]
     assert "schedule.json" not in Path(report["patch"]).read_text()
+
+
+def test_a_branch_that_only_deletes_a_file_still_gets_a_patch(repo):
+    git(repo, "rm", "-q", MIGRATION)
+    git(repo, "commit", "-q", "-m", "delete the migration")
+
+    report = run_preflight(repo)
+
+    assert report["halt"] is None
+    assert report["files"] == []
+    assert "      -revision = '0001'" in Path(report["patch"]).read_text().splitlines()
 
 
 def test_patch_lines_carry_their_line_number_in_the_new_file(repo):

@@ -1,6 +1,6 @@
 # Architecture map
 
-The current shape of the code, for an agent starting a session. Rules live in `CLAUDE.md`, the product in `docs/SPEC.md`, the history and the reasons behind decisions in `docs/PROGRESS.md`. Update this file in the same PR when a flow, a module or a region changes.
+The current shape of the code, for an agent starting a session. Rules live in `CLAUDE.md`, the original Ternopil-only spec in `docs/SPEC.md`, the history and the reasons behind decisions in `docs/PROGRESS.md`. Update this file in the same PR when a flow, a module or a region changes.
 
 ## What it does
 

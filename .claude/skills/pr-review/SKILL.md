@@ -26,8 +26,9 @@ pytest) runs separately and without the LLM key; never re-report what it enforce
    `tests/fixtures/` and binaries. Every hunk line starts with its line number in the
    new file (blank for removed lines): `   42 +added`, `   43  context`, `      -removed`.
    Read the surrounding code of changed files when a
-   judgement needs it (Read, Glob, Grep). `docs/SPEC.md` is the product spec; open the
-   sections the change touches when behaviour is in question.
+   judgement needs it (Read, Glob, Grep). `docs/ARCHITECTURE.md` describes the
+   current behaviour and regions, `docs/SPEC.md` the original Ternopil-only product; open
+   the sections the change touches when behaviour is in question.
 3. **Review** the patch against the checklist below.
 4. **Report.** The final answer is only the JSON report (schema below).
 
@@ -36,7 +37,9 @@ pytest) runs separately and without the LLM key; never re-report what it enforce
 Project rules from `CLAUDE.md`, the ones a linter cannot see:
 
 - `core/` takes and returns domain models and the internal `user_id`; never `chat_id`
-  or aiogram objects (only `Subscriptions.register` maps an external identity).
+  or aiogram objects. Exceptions: `Subscriptions.register` and `Subscriptions.find_user`
+  take an external identity, and `Feedback` takes opaque channel strings (`refs`, the
+  rate-limit `sender`) that core never parses or stores beyond what it needs.
 - `core` emits structured events into the `outbox`; no human-readable text in `core`.
   User-facing Ukrainian text lives only in `adapters/telegram/texts.py`.
 - `adapters/toe_api` (and other energy-company adapters) alone know URLs, headers and
@@ -66,8 +69,9 @@ behaviour, GitHub Actions that expose secrets to PR-controlled code.
 Anti-inflation: a speculative issue ("might", "could potentially") is at most WARNING.
 Report only distinct issues this diff introduces or worsens, each on an exact `file`
 and a numbered line of the patch: `start_line` is that number, never a line count in the
-patch file itself. **Zero findings is a good answer.**
-Keep a finding's `title` stable for the same issue: the publisher matches findings
+patch file itself. For a problem in removed code use the nearest numbered line, or 1 when
+the whole file is deleted. **Zero findings is a good answer.**
+Name the defect itself in `title`, without line numbers: the publisher matches findings
 across runs by `file` + `title`.
 
 Verdict is a function of findings: any CRITICAL → `request_changes`; only WARNING or
@@ -89,7 +93,7 @@ your own findings, keep the preflight one.
 ```json
 {
   "verdict": "comment",
-  "summary_markdown": "2–6 sentences: what the PR does, your overall opinion, the one or two things that matter most. No headings, no finding lists.",
+  "summary_markdown": "What the PR does, your overall opinion, the one or two things that matter most, short enough to read at a glance. No headings, no finding lists.",
   "counts": {"CRITICAL": 0, "WARNING": 1, "SUGGESTION": 0},
   "checks": [{"name": "secret-scan", "status": "ok", "detail": ""}],
   "findings": [
