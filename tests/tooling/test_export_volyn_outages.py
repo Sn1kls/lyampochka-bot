@@ -1,6 +1,8 @@
+import gzip
 import importlib.util
 import json
 import sys
+import threading
 from collections import Counter
 from pathlib import Path
 
@@ -50,6 +52,15 @@ def test_a_type_spelled_with_a_latin_letter_is_the_same_type() -> None:
 
     assert typo != page
     assert export.outage_rows(typo) == export.outage_rows(page)
+
+
+def test_a_line_switching_is_its_own_kind() -> None:
+    page = (FIXTURES / "voe_outages_lutsk.html").read_text()
+    # The site's spelling.
+    switching = page.replace("Аварійне вимкнення", "Оперативне перемиканя")
+
+    kinds = Counter(row[4] for row in export.outage_rows(switching))
+    assert kinds == {"planned": 6, "switching": 3}
 
 
 NOTICE = (
@@ -119,3 +130,73 @@ def test_a_failed_schedule_page_does_not_stop_the_outages(
     snapshot = json.loads(capsys.readouterr().out)
     assert len(snapshot["rows"]) == 9
     assert snapshot["notices"] is None
+
+
+def test_only_a_line_switching_may_have_no_end() -> None:
+    page = (FIXTURES / "voe_outages_lutsk.html").read_text()
+    endless = page.replace("2026-11-26 16:00", "")
+    assert endless != page
+    endless_kinds = Counter(row[4] for row in export.outage_rows(endless))
+    switching = endless.replace("Аварійне вимкнення", "Оперативне перемиканя")
+
+    rows = [row for row in export.outage_rows(switching) if row[4] == "switching"]
+
+    assert endless_kinds["emergency"] < 3
+    assert len(rows) == 3
+    assert any(row[5] == row[6] == "2026-11-26 10:10" for row in rows)
+
+
+@pytest.fixture
+def quiet_site(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(export, "read_notices", lambda: [])
+    page = (FIXTURES / "voe_outages_lutsk.html").read_text()
+    monkeypatch.setattr(export, "post", lambda *_: page)
+    monkeypatch.setattr(export.time, "sleep", lambda _: None)
+
+
+@pytest.mark.usefixtures("quiet_site")
+def test_every_run_adds_its_snapshot_to_the_file_of_the_day(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("VOLYN_HISTORY", str(tmp_path))
+    monkeypatch.setattr(
+        export.time, "strftime", lambda form: form.replace("%Y-%m-%d", "2026-12-28")
+    )
+
+    export.main()
+    sent = json.loads(capsys.readouterr().out)
+    export.main()
+
+    with gzip.open(tmp_path / "2026-12-28.jsonl.gz", "rt", encoding="utf-8") as lines:
+        first, second = map(json.loads, lines)
+    assert first.pop("at").startswith("2026-12-28 ")
+    assert first == sent
+    assert second["rows"] == sent["rows"]
+
+
+@pytest.mark.usefixtures("quiet_site")
+def test_an_unplugged_disk_does_not_stop_the_outages(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("VOLYN_HISTORY", str(tmp_path / "unplugged"))
+
+    export.main()
+
+    output = capsys.readouterr()
+    assert len(json.loads(output.out)["rows"]) == 9
+    assert "history not written" in output.err
+
+
+@pytest.mark.usefixtures("quiet_site")
+def test_a_disk_that_hangs_does_not_stop_the_outages(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("VOLYN_HISTORY", str(tmp_path))
+    monkeypatch.setattr(export, "HISTORY_TIMEOUT", 0.05, raising=False)
+    monkeypatch.setattr(export.gzip, "open", lambda *_, **__: threading.Event().wait(3))
+
+    export.main()
+
+    output = capsys.readouterr()
+    assert len(json.loads(output.out)["rows"]) == 9
+    assert "history not written: no answer from the disk" in output.err

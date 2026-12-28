@@ -12,18 +12,25 @@ The schedule page is read too: only its text says when the hourly schedule appli
 districts of the oblast and not in others; the schedule image, which the server reads, does not.
 
 Output (stdout): JSON `{"rows": [[district, settlement, street, [building, …], kind, start, end,
-reason], …], "notices": [text, …]}`; kind is "emergency" or "planned", start and end are Kyiv wall
-clock "YYYY-MM-DD HH:MM". Rows that apply the hourly schedule are left out: the bot shows those
+reason], …], "notices": [text, …]}`; kind is one of KINDS, start and end are Kyiv wall clock
+"YYYY-MM-DD HH:MM". Rows that apply the hourly schedule are left out: the bot shows those
 already. `notices` are the schedule page's lines about districts as they are (the server parses
 them), or null if the page could not be read.
+
+With VOLYN_HISTORY set, every snapshot is also added to the day's file in that folder (gzip JSON
+Lines, with the time in "at"), to see later how long the rows stay and what a line switching turns into.
 """
 
+import gzip
 import http.client
 import json
+import os
 import re
+import signal
 import sys
 import time
 from html.parser import HTMLParser
+from types import FrameType
 
 from export_volyn_queues import (
     LATIN_LOOKALIKES,
@@ -42,7 +49,12 @@ SCHEDULE_URL = (
 SCHEDULE_PAGE_MARK = "Архів графіків погодинного відключення"
 USER_AGENT = "poweron-bot (personal use; outages every 5 min)"
 HEADER = ["Район", "Нас. пункт", "Вулиця", "Будинок", "Тип", "Причина"]
-KINDS = {"Аварійне вимкнення": "emergency", "Планове вимкнення": "planned"}
+KINDS = {
+    "Аварійне вимкнення": "emergency",
+    "Планове вимкнення": "planned",
+    "Оперативне перемиканя": "switching",  # the site's spelling
+    "Оперативне перемикання": "switching",
+}
 SCHEDULE_KINDS = {"Застосування ГПВ", "Застосування ГАВ"}
 NOTHING_FOUND = "вимкнень не знайдено"
 DATE_TIME = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d")
@@ -54,12 +66,13 @@ NOTICE_CLASS = "text-danger"
 INLINE_TAGS = {"a", "b", "br", "em", "font", "i", "span", "strong", "u"}
 MAX_NOTICES = 10  # the import's limits
 MAX_NOTICE_LENGTH = 1000
+HISTORY_TIMEOUT = 20  # seconds
 
 Row = tuple[str, str, str, tuple[str, ...], str, str, str, str]
 
 
 def outage_rows(html: str) -> list[Row]:
-    """Emergency and planned rows of one answer; a page that is neither a table nor «not found»
+    """The rows of one answer that are of KINDS; a page that is neither a table nor «not found»
     stops the export, so a changed layout never looks like a quiet oblast."""
     if "Фільтр:" not in html:
         raise SystemExit("the page has no filter line, layout changed?")
@@ -81,6 +94,8 @@ def outage_rows(html: str) -> list[Row]:
             print(f"  skipped an unknown outage type: {kind!r}", file=sys.stderr)
             continue
         start_end = DATE_TIME.findall(dates)
+        if KINDS[kind] == "switching" and len(start_end) == 1:
+            start_end *= 2  # the bot does not use its end
         names = tuple(buildings(cell))
         if len(start_end) != 2:  # e.g. no expected end yet: one odd row must not stop the rest
             print(f"  skipped a row without start and end: {dates!r}", file=sys.stderr)
@@ -143,13 +158,39 @@ def read_notices() -> list[str] | None:
         return None
 
 
+def _give_up(signal_number: int, frame: FrameType | None) -> None:
+    raise TimeoutError("no answer from the disk")
+
+
+def keep(snapshot: dict[str, object]) -> None:
+    """Best effort: the history is on an external disk that may be unplugged, or hang while macOS
+    asks the owner to allow it. The outages are sent only after this returns."""
+    folder = os.environ.get("VOLYN_HISTORY")
+    if not folder:
+        return
+    line = json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), **snapshot}, ensure_ascii=False)
+    # A file per day: a write cut short spoils the rest of its gzip file.
+    path = os.path.join(folder, time.strftime("%Y-%m-%d") + ".jsonl.gz")
+    signal.signal(signal.SIGALRM, _give_up)
+    signal.setitimer(signal.ITIMER_REAL, HISTORY_TIMEOUT)
+    try:
+        with gzip.open(path, "at", encoding="utf-8") as history:
+            history.write(line + "\n")
+    except OSError as error:
+        print(f"  history not written: {error}", file=sys.stderr)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+
+
 def main() -> None:
     found: set[Row] = set()
     for vowel in VOWELS:
         found.update(outage_rows(post(URL, {"formCity": vowel, "formStreet": ""}, USER_AGENT)))
         time.sleep(REQUEST_INTERVAL)
     rows = [[*row[:3], list(row[3]), *row[4:]] for row in sorted(found)]
-    json.dump({"rows": rows, "notices": read_notices()}, sys.stdout, ensure_ascii=False)
+    snapshot = {"rows": rows, "notices": read_notices()}
+    json.dump(snapshot, sys.stdout, ensure_ascii=False)
+    keep(snapshot)
     print(f"{len(rows)} outages", file=sys.stderr)
 
 

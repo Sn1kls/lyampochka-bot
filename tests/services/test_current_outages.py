@@ -55,6 +55,14 @@ class FakeOutages:
         return [item for item in items if item.street_id == street_id]
 
 
+@dataclass
+class FakeSwitchings(FakeOutages):
+    lines_switched: list[PlannedWork] = field(default_factory=lambda: [OUTAGE])
+
+    async def switchings(self, city_id: int, street_id: int) -> list[PlannedWork]:
+        return await self._answer("switching", self.lines_switched, street_id)
+
+
 def outages(source: FakeOutages, timeout: float = 3.0) -> CurrentOutages:
     return CurrentOutages({TOE: source}, timeout=timeout)
 
@@ -114,6 +122,39 @@ async def test_an_emergency_wins_and_planned_works_are_not_asked(home: Subscript
 
     assert await outages(source).current(home, NOW) == CurrentOutage(OutageKind.EMERGENCY, OUTAGE)
     assert source.calls == ["emergency"]
+
+
+async def test_a_line_switching_is_shown_when_there_is_no_outage(home: Subscription) -> None:
+    found = await outages(FakeSwitchings(outages=[])).current(home, NOW)
+
+    assert found == CurrentOutage(OutageKind.SWITCHING, OUTAGE)
+
+
+async def test_a_line_switching_of_other_buildings_is_not_shown(repository: SqlRepository) -> None:
+    neighbour = await subscribe(repository, "102", building_name="5")
+
+    assert await outages(FakeSwitchings(outages=[])).current(neighbour, NOW) is None
+
+
+async def test_a_line_switching_is_shown_while_listed_even_past_its_end(home: Subscription) -> None:
+    late = replace(OUTAGE, ends_at=NOW - timedelta(minutes=2))
+
+    found = await outages(FakeSwitchings(outages=[], lines_switched=[late])).current(home, NOW)
+
+    assert found == CurrentOutage(OutageKind.SWITCHING, late)
+
+
+async def test_a_line_switching_that_has_not_started_is_not_shown(home: Subscription) -> None:
+    tonight = replace(OUTAGE, starts_at=NOW + timedelta(minutes=30))
+    source = FakeSwitchings(outages=[], lines_switched=[tonight])
+
+    assert await outages(source).current(home, NOW) is None
+
+
+async def test_a_planned_work_wins_over_a_line_switching(home: Subscription) -> None:
+    found = await outages(FakeSwitchings(outages=[], works=[WORK])).current(home, NOW)
+
+    assert found == CurrentOutage(OutageKind.PLANNED, WORK)
 
 
 async def test_a_failure_is_remembered_for_a_minute(home: Subscription) -> None:
