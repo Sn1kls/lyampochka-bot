@@ -47,7 +47,9 @@ SCHEDULE_KINDS = {"Застосування ГПВ", "Застосування �
 NOTHING_FOUND = "вимкнень не знайдено"
 DATE_TIME = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d")
 # A line about districts, or one that may cancel it. The site also marks its notices red.
-NOTICE = re.compile(r"район|всій області|^\d\d?\.\d\d?\.\d{4}.*(?:обмежен|графік|відключен)")
+NOTICE = re.compile(
+    r"район|всій (?:волинській )?області|^\d\d?\.\d\d?\.\d{4}.*(?:обмежен|графік|відключен)"
+)
 NOTICE_CLASS = "text-danger"
 INLINE_TAGS = {"a", "b", "br", "em", "font", "i", "span", "strong", "u"}
 MAX_NOTICES = 10  # the import's limits

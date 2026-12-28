@@ -190,7 +190,10 @@ class VoeOutages:
             if notices is None:
                 return
             stored = await connection.scalar(
-                select(catalog_cache.c.value).where(catalog_cache.c.key == VOE_DISTRICTS_KEY)
+                select(catalog_cache.c.value).where(
+                    catalog_cache.c.key == VOE_DISTRICTS_KEY,
+                    catalog_cache.c.fetched_at >= now - VOE_OUTAGES_MAX_AGE,
+                )
             )
             value = limited_districts(notices, stored, now.astimezone(KYIV).date())
             await _put(connection, VOE_DISTRICTS_KEY, value, now)

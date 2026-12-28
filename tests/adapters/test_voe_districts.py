@@ -9,7 +9,7 @@ import pytest
 from poweron.adapters.db.repository import SqlRepository
 from poweron.adapters.db.voe_districts import parse_notice
 from poweron.adapters.db.voe_outages import OutagesImportRefused, VoeOutages, parse_snapshot
-from poweron.core.domain.providers import VOE_DISTRICTS_KEY
+from poweron.core.domain.providers import VOE_DISTRICTS_KEY, VOE_OUTAGES_MAX_AGE
 
 NOW = datetime(2026, 12, 28, 10, 0, tzinfo=UTC)
 TODAY = (
@@ -90,6 +90,15 @@ async def test_todays_districts_outlive_the_notice_about_tomorrow(engine: Any) -
         },
         NOW,
     )
+
+
+async def test_districts_not_confirmed_for_an_hour_are_not_kept(engine: Any) -> None:
+    await imported(engine, [TODAY])
+    later = NOW + VOE_OUTAGES_MAX_AGE + timedelta(minutes=1)
+
+    stored = await imported(engine, [TOMORROW], now=later)
+
+    assert list(stored[0]["days"]) == ["2026-12-29"]
 
 
 async def test_a_page_without_notices_means_every_district_again(engine: Any) -> None:
