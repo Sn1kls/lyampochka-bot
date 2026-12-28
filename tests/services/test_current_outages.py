@@ -144,6 +144,13 @@ async def test_a_line_switching_is_shown_while_listed_even_past_its_end(home: Su
     assert found == CurrentOutage(OutageKind.SWITCHING, late)
 
 
+async def test_a_line_switching_that_has_not_started_is_not_shown(home: Subscription) -> None:
+    tonight = replace(OUTAGE, starts_at=NOW + timedelta(minutes=30))
+    source = FakeSwitchings(outages=[], lines_switched=[tonight])
+
+    assert await outages(source).current(home, NOW) is None
+
+
 async def test_a_planned_work_wins_over_a_line_switching(home: Subscription) -> None:
     found = await outages(FakeSwitchings(outages=[], works=[WORK])).current(home, NOW)
 

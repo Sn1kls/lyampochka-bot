@@ -607,4 +607,4 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - Decision: no pushes. The site is read every 5 minutes, so a push would often come after the light is back, and one wave may cover hundreds of streets at night.
 - The Mac keeps every outages snapshot on the SSD, not only the switchings: only together they show whether a switching turns into an emergency. Pushes are decided again with a few weeks of it.
 - After the release: `make install-volyn-sync` on the Mac. Not before it: the old import skips the new kind, and refuses a snapshot that has nothing else.
-- Not known until the first wave: the real start, end and reason of such rows. A row without an expected end is skipped, with its dates in the log.
+- Not known until the first wave: the real start, end and reason of such rows. A row without an expected end is sent with its start as the end.

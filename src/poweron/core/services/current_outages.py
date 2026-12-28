@@ -61,8 +61,11 @@ class CurrentOutages:
             )
             for work in await self._works(source, key, address, now, deadline):
                 # A switching outlives its promised end on the site: it goes on while listed.
-                still_listed = kind is OutageKind.SWITCHING and work.affects(address.building_name)
-                if still_listed or work.going_on(address.building_name, now):
+                if kind is OutageKind.SWITCHING:
+                    going_on = work.starts_at <= now and work.affects(address.building_name)
+                else:
+                    going_on = work.going_on(address.building_name, now)
+                if going_on:
                     return CurrentOutage(kind, work)
         return None
 

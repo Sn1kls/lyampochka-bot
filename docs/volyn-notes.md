@@ -80,7 +80,7 @@ Status: **built** (2026-11-08, branch `feature/volyn-oblast`).
     - The disk is external. The job's `/bin/sh` and the system Python may not write there («Operation not permitted»), Homebrew's Python may (checked with a launchd job on 2026-12-28). If that changes, the log says «history not written» and the export goes on.
   - A page that is neither a table nor «вимкнень не знайдено» stops the export, so a changed layout never looks like a quiet oblast.
   - A row whose buildings are only `<>` is dropped: `<>` is the site's placeholder, and an empty list would mean "the whole street".
-  - A row without both start and expected end is skipped with a warning; the reason is cut to 256 characters.
+  - A row without both start and expected end is skipped with a warning, except a switching that has a start; the reason is cut to 256 characters.
 - `scripts/sync_volyn_outages.sh`: export, then `ssh … docker compose exec -T bot python -m poweron.import_voe_outages < file`. `exec` into the running container, not `run --rm`, so the 1 GB server does not start a container every 5 minutes. A failed export sends nothing.
 - `make install-volyn-sync` installs it next to the weekly job: launchd `StartInterval` 300 s, log `~/Library/Logs/lyampochka-volyn-outages.log`.
 - Import (`adapters/db/voe_outages.py`): each row is validated with pydantic; an invalid row is skipped and counted, while a file that is not a snapshot or has only invalid rows is refused and logged as an error; Kyiv wall clock becomes UTC, names become the `voe_buildings` crc32 ids, and the `voe_outages` table and its time (`voe_outages:snapshot` in `catalog_cache`, outside the `voe:` prefix the weekly import clears) are swapped in one transaction.

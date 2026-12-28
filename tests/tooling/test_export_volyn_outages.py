@@ -131,6 +131,20 @@ def test_a_failed_schedule_page_does_not_stop_the_outages(
     assert snapshot["notices"] is None
 
 
+def test_only_a_line_switching_may_have_no_end() -> None:
+    page = (FIXTURES / "voe_outages_lutsk.html").read_text()
+    endless = page.replace("2026-11-26 16:00", "")
+    assert endless != page
+    endless_kinds = Counter(row[4] for row in export.outage_rows(endless))
+    switching = endless.replace("Аварійне вимкнення", "Оперативне перемиканя")
+
+    rows = [row for row in export.outage_rows(switching) if row[4] == "switching"]
+
+    assert endless_kinds["emergency"] < 3
+    assert len(rows) == 3
+    assert any(row[5] == row[6] == "2026-11-26 10:10" for row in rows)
+
+
 @pytest.fixture
 def quiet_site(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(export, "read_notices", lambda: [])

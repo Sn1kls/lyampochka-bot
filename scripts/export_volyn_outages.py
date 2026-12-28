@@ -91,6 +91,8 @@ def outage_rows(html: str) -> list[Row]:
             print(f"  skipped an unknown outage type: {kind!r}", file=sys.stderr)
             continue
         start_end = DATE_TIME.findall(dates)
+        if KINDS[kind] == "switching" and len(start_end) == 1:
+            start_end *= 2  # the bot does not use its end
         names = tuple(buildings(cell))
         if len(start_end) != 2:  # e.g. no expected end yet: one odd row must not stop the rest
             print(f"  skipped a row without start and end: {dates!r}", file=sys.stderr)
