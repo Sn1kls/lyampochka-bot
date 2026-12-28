@@ -130,6 +130,12 @@ class CurrentOutageSource(EmergencyOutageSource, PlannedWorkSource, Protocol):
     """A region whose oblenergo lists both kinds of outage."""
 
 
+class LineSwitchingSource(Protocol):
+    async def switchings(self, city_id: int, street_id: int) -> list[PlannedWork]:
+        """The street's buildings being moved to another line."""
+        ...
+
+
 class Notifier(Protocol):
     async def send(self, address: str, kind: str, payload: Mapping[str, Any]) -> str | None:
         """An opaque ref of the delivered message, if the channel has one."""

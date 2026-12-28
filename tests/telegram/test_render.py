@@ -729,6 +729,17 @@ def test_planned_outage_going_on_now_has_its_own_line() -> None:
     )
 
 
+def test_a_line_switching_promises_no_time() -> None:
+    ends_at = datetime(2026, 11, 25, 21, 0, tzinfo=KYIV)
+
+    text = render_current_outage(outage(ends_at, "Перемикання", OutageKind.SWITCHING), EVENING)
+
+    assert text == (
+        "🔄 <b>За цією адресою перемикають лінію.</b> "
+        "Світло може ненадовго зникнути, зазвичай до 10 хвилин."
+    )
+
+
 def test_a_suspended_day_says_the_schedule_does_not_apply() -> None:
     text = render_day(SUBSCRIPTION, [DayView("4.1#7", DAY, [], PUBLISHED, PUBLISHED)], DAY, NOW)
 

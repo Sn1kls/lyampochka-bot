@@ -1,3 +1,4 @@
+import gzip
 import importlib.util
 import json
 import sys
@@ -50,6 +51,15 @@ def test_a_type_spelled_with_a_latin_letter_is_the_same_type() -> None:
 
     assert typo != page
     assert export.outage_rows(typo) == export.outage_rows(page)
+
+
+def test_a_line_switching_is_its_own_kind() -> None:
+    page = (FIXTURES / "voe_outages_lutsk.html").read_text()
+    # The site's spelling.
+    switching = page.replace("Аварійне вимкнення", "Оперативне перемиканя")
+
+    kinds = Counter(row[4] for row in export.outage_rows(switching))
+    assert kinds == {"planned": 6, "switching": 3}
 
 
 NOTICE = (
@@ -119,3 +129,42 @@ def test_a_failed_schedule_page_does_not_stop_the_outages(
     snapshot = json.loads(capsys.readouterr().out)
     assert len(snapshot["rows"]) == 9
     assert snapshot["notices"] is None
+
+
+@pytest.fixture
+def quiet_site(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(export, "read_notices", lambda: [])
+    page = (FIXTURES / "voe_outages_lutsk.html").read_text()
+    monkeypatch.setattr(export, "post", lambda *_: page)
+    monkeypatch.setattr(export.time, "sleep", lambda _: None)
+
+
+@pytest.mark.usefixtures("quiet_site")
+def test_every_run_adds_its_snapshot_to_the_history(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    history = tmp_path / "history.jsonl.gz"
+    monkeypatch.setenv("VOLYN_HISTORY", str(history))
+
+    export.main()
+    sent = json.loads(capsys.readouterr().out)
+    export.main()
+
+    with gzip.open(history, "rt", encoding="utf-8") as lines:
+        first, second = map(json.loads, lines)
+    assert export.DATE_TIME.fullmatch(first.pop("at"))
+    assert first == sent
+    assert second["rows"] == sent["rows"]
+
+
+@pytest.mark.usefixtures("quiet_site")
+def test_an_unplugged_disk_does_not_stop_the_outages(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("VOLYN_HISTORY", str(tmp_path / "unplugged" / "history.jsonl.gz"))
+
+    export.main()
+
+    output = capsys.readouterr()
+    assert len(json.loads(output.out)["rows"]) == 9
+    assert "history not written" in output.err

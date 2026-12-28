@@ -93,9 +93,10 @@ async def run(role: str, settings: Settings) -> None:
     loe_client = LoeClient()
     hoe_client = HoeClient()
     krem_client = KremMirrorClient()
+    voe_outages = VoeOutages(engine)
     outage_sources: dict[str, CurrentOutageSource] = {
         TOE: toe_client,
-        VOE: VoeOutages(engine),
+        VOE: voe_outages,
         LOE: loe_client,
         HOE: hoe_client,
     }
@@ -145,7 +146,7 @@ async def run(role: str, settings: Settings) -> None:
                         timedelta(seconds=settings.poll_interval_sec),
                     ),
                     admin_chat_id=settings.admin_chat_id,
-                    outages=CurrentOutages(outage_sources),
+                    outages=CurrentOutages(outage_sources, {VOE: voe_outages}),
                     router_pilot=settings.router_pilot,
                 )
                 polling_task = group.create_task(

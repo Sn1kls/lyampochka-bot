@@ -438,6 +438,8 @@ def render_subqueues_changed(payload: Mapping[str, Any]) -> str:
 
 
 def render_current_outage(outage: CurrentOutage, now: datetime) -> str:
+    if outage.kind is OutageKind.SWITCHING:
+        return texts.SWITCHING_NOW
     ends_at = outage.work.ends_at.astimezone(KYIV)
     at = _at(ends_at, f"{ends_at:%H:%M}")
     if ends_at.date() != now.astimezone(KYIV).date():

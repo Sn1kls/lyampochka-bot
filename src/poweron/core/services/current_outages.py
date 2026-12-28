@@ -10,7 +10,7 @@ from poweron.core.domain.models import (
     PlannedWork,
     Subscription,
 )
-from poweron.core.ports import CurrentOutageSource, SourceError
+from poweron.core.ports import CurrentOutageSource, LineSwitchingSource, SourceError
 
 CACHE_TTL = timedelta(minutes=5)
 # The timeout cuts the client's retries short, so from here its breaker never opens.
@@ -21,7 +21,8 @@ logger = logging.getLogger(__name__)
 
 
 class CurrentOutages:
-    """The outage the oblenergo lists on a subscription's building right now; an emergency wins.
+    """The outage the oblenergo lists on a subscription's building right now; an emergency
+    wins, and a line being switched is shown only when there is no outage.
 
     Best effort, asked while a user waits for an answer: a slow or broken source shows nothing.
     """
@@ -29,9 +30,11 @@ class CurrentOutages:
     def __init__(
         self,
         sources: Mapping[str, CurrentOutageSource],
+        switching_sources: Mapping[str, LineSwitchingSource] | None = None,
         timeout: float = TIMEOUT_SEC,
     ) -> None:
         self._sources = sources
+        self._switching_sources = switching_sources or {}
         self._timeout = timeout
         # (region, kind, city id, street id, building) → (expires at, works); per building,
         # because some sources answer per building.
@@ -44,9 +47,12 @@ class CurrentOutages:
         if source is None or subscription.by_queue:
             return None
         address = subscription.address
-        # One budget for both requests, so the user never waits longer than the timeout.
+        kinds = [OutageKind.EMERGENCY, OutageKind.PLANNED]
+        if subscription.provider in self._switching_sources:
+            kinds.append(OutageKind.SWITCHING)
+        # One budget for all requests, so the user never waits longer than the timeout.
         deadline = asyncio.get_running_loop().time() + self._timeout
-        for kind in (OutageKind.EMERGENCY, OutageKind.PLANNED):
+        for kind in kinds:
             key = (
                 subscription.provider,
                 kind,
@@ -78,9 +84,13 @@ class CurrentOutages:
                     works = await source.emergency_outages(
                         address.city_id, address.street_id, buildings
                     )
-                else:
+                elif kind is OutageKind.PLANNED:
                     works = await source.planned_works(
                         address.city_id, address.street_id, now, buildings
+                    )
+                else:
+                    works = await self._switching_sources[key[0]].switchings(
+                        address.city_id, address.street_id
                     )
         except (SourceError, TimeoutError) as error:
             logger.warning("%s outages of street %s: %r", kind, address.street_id, error)

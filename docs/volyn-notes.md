@@ -73,7 +73,11 @@ Status: **built** (2026-11-08, branch `feature/volyn-oblast`).
 
 - `scripts/export_volyn_outages.py` (stdlib, reuses the table parser and building names of the queue export): one request per vowel, 1.5 s apart, ~18 s, ~90 KB of JSON.
   - Keeps «Аварійне вимкнення» and «Планове вимкнення»; «Застосування ГПВ/ГАВ» is the schedule the bot shows anyway. An unknown type is skipped with a warning. The type is read with Latin lookalikes replaced: on 2026-11-30 the site wrote «Аварiйне вимкнення» with a Latin «i», and 1326 rows over 8 runs were lost.
-  - «Оперативне перемиканя» (the site's spelling) is still skipped: up to 2501 rows at once on 2026-12-28. Whether to show it is open.
+  - «Оперативне перемиканя» (the site's spelling) is the kind `switching`: the bot shows it in «Що далі» and today's «Графік» when there is no outage, and never pushes it.
+    - The oblenergo's own words, retold by a news site in January 2025: consumers are moved to another line and lose power for 1–10 minutes, mostly at night, before a repair or to bring power back after an accident.
+    - On the site, 2026-11-26 to 2026-12-28 (from the Mac's log, which had only counts): 51 waves on 25 days, 13 of them over 100 lines (a row repeats for every vowel its settlement has). 22 stayed for over 30 minutes, only 7 surely for less than 20. On 2026-12-28 at 13:43 about 2440 lines disappeared while the outages grew by 2273, so some may turn into emergencies.
+  - Every snapshot is added to `data/volyn-outages.jsonl.gz` in the main checkout (`VOLYN_HISTORY`), all kinds, to see how long a switching lasts and what it turns into. About 30 KB for 900 rows.
+    - The disk is external. The job's `/bin/sh` and the system Python may not write there («Operation not permitted»), Homebrew's Python may (checked with a launchd job on 2026-12-28). If that changes, the log says «history not written» and the export goes on.
   - A page that is neither a table nor «вимкнень не знайдено» stops the export, so a changed layout never looks like a quiet oblast.
   - A row whose buildings are only `<>` is dropped: `<>` is the site's placeholder, and an empty list would mean "the whole street".
   - A row without both start and expected end is skipped with a warning; the reason is cut to 256 characters.

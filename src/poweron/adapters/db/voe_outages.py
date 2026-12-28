@@ -35,7 +35,7 @@ Row = tuple[
     Name,  # settlement
     Name,  # street
     Annotated[list[BuildingName], Field(min_length=1, max_length=1000)],
-    Literal["emergency", "planned"],
+    Literal["emergency", "planned", "switching"],
     WallClock,  # start
     WallClock,  # expected end
     Reason,
@@ -124,8 +124,8 @@ def _from_kyiv(wall_clock: str) -> datetime:
 
 
 class VoeOutages:
-    """`CurrentOutageSource` for Volyn: the last snapshot, ignored once it is older than
-    VOE_OUTAGES_MAX_AGE."""
+    """`CurrentOutageSource` and `LineSwitchingSource` for Volyn: the last snapshot, ignored once
+    it is older than VOE_OUTAGES_MAX_AGE."""
 
     def __init__(
         self, engine: AsyncEngine, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
@@ -145,6 +145,9 @@ class VoeOutages:
         return await self._works(
             OutageKind.PLANNED, city_id, street_id, voe_outages.c.ends_at > after
         )
+
+    async def switchings(self, city_id: int, street_id: int) -> list[PlannedWork]:
+        return await self._works(OutageKind.SWITCHING, city_id, street_id)
 
     async def _works(
         self, kind: OutageKind, city_id: int, street_id: int, *conditions: ColumnElement[bool]

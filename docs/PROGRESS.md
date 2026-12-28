@@ -599,3 +599,12 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - After the release: `make install-volyn-sync` on the Mac. Not before it: the old import refuses a snapshot with `notices`. Until then the admin gets one «never read» alert.
 - Known limits: if the schedule for tomorrow comes before the notice, its push goes out to everyone, and nothing corrects it but the bot's own screens. If a district is added during the day, its users learn it from the reminders, not from a push.
 - Open: «Оперативне перемиканя» on the outages page, still skipped.
+
+## 2026-12-28: Volyn: a line being switched
+
+- Asked by the owner: what is «Оперативне перемиканя», which the outages export skipped. The oblenergo calls it a loss of power for 1–10 minutes while consumers are moved to another line; on the site the rows often stay longer (`docs/volyn-notes.md`).
+- Done: «Що далі» and today's «Графік» say that the line is being switched and the light may go out for a while. An emergency or a planned outage on the same building wins.
+- Decision: no pushes. The site is read every 5 minutes, so a push would often come after the light is back, and one wave may cover hundreds of streets at night.
+- The Mac keeps every outages snapshot on the SSD, not only the switchings: only together they show whether a switching turns into an emergency. Pushes are decided again with a few weeks of it.
+- After the release: `make install-volyn-sync` on the Mac. Not before it: the old import skips the new kind, and refuses a snapshot that has nothing else.
+- Not known until the first wave: the real start, end and reason of such rows. A row without an expected end is skipped, with its dates in the log.

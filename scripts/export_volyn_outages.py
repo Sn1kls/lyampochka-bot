@@ -12,14 +12,19 @@ The schedule page is read too: only its text says when the hourly schedule appli
 districts of the oblast and not in others; the schedule image, which the server reads, does not.
 
 Output (stdout): JSON `{"rows": [[district, settlement, street, [building, …], kind, start, end,
-reason], …], "notices": [text, …]}`; kind is "emergency" or "planned", start and end are Kyiv wall
-clock "YYYY-MM-DD HH:MM". Rows that apply the hourly schedule are left out: the bot shows those
+reason], …], "notices": [text, …]}`; kind is one of KINDS, start and end are Kyiv wall clock
+"YYYY-MM-DD HH:MM". Rows that apply the hourly schedule are left out: the bot shows those
 already. `notices` are the schedule page's lines about districts as they are (the server parses
 them), or null if the page could not be read.
+
+With VOLYN_HISTORY set, every snapshot is also added to that file (gzip JSON Lines, with the time in
+"at"), to see later how long the rows stay and what a line switching turns into.
 """
 
+import gzip
 import http.client
 import json
+import os
 import re
 import sys
 import time
@@ -42,7 +47,12 @@ SCHEDULE_URL = (
 SCHEDULE_PAGE_MARK = "Архів графіків погодинного відключення"
 USER_AGENT = "poweron-bot (personal use; outages every 5 min)"
 HEADER = ["Район", "Нас. пункт", "Вулиця", "Будинок", "Тип", "Причина"]
-KINDS = {"Аварійне вимкнення": "emergency", "Планове вимкнення": "planned"}
+KINDS = {
+    "Аварійне вимкнення": "emergency",
+    "Планове вимкнення": "planned",
+    "Оперативне перемиканя": "switching",  # the site's spelling
+    "Оперативне перемикання": "switching",
+}
 SCHEDULE_KINDS = {"Застосування ГПВ", "Застосування ГАВ"}
 NOTHING_FOUND = "вимкнень не знайдено"
 DATE_TIME = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d")
@@ -59,7 +69,7 @@ Row = tuple[str, str, str, tuple[str, ...], str, str, str, str]
 
 
 def outage_rows(html: str) -> list[Row]:
-    """Emergency and planned rows of one answer; a page that is neither a table nor «not found»
+    """The rows of one answer that are of KINDS; a page that is neither a table nor «not found»
     stops the export, so a changed layout never looks like a quiet oblast."""
     if "Фільтр:" not in html:
         raise SystemExit("the page has no filter line, layout changed?")
@@ -143,13 +153,28 @@ def read_notices() -> list[str] | None:
         return None
 
 
+def keep(snapshot: str) -> None:
+    """Best effort: the history is on an external disk that may be unplugged."""
+    path = os.environ.get("VOLYN_HISTORY")
+    if not path:
+        return
+    try:
+        # ponytail: one file that only grows; delete it once the switchings are understood.
+        with gzip.open(path, "at", encoding="utf-8") as history:
+            history.write(f'{{"at": "{time.strftime("%Y-%m-%d %H:%M")}", {snapshot[1:]}\n')
+    except OSError as error:
+        print(f"  history not written: {error}", file=sys.stderr)
+
+
 def main() -> None:
     found: set[Row] = set()
     for vowel in VOWELS:
         found.update(outage_rows(post(URL, {"formCity": vowel, "formStreet": ""}, USER_AGENT)))
         time.sleep(REQUEST_INTERVAL)
     rows = [[*row[:3], list(row[3]), *row[4:]] for row in sorted(found)]
-    json.dump({"rows": rows, "notices": read_notices()}, sys.stdout, ensure_ascii=False)
+    snapshot = json.dumps({"rows": rows, "notices": read_notices()}, ensure_ascii=False)
+    sys.stdout.write(snapshot)
+    keep(snapshot)
     print(f"{len(rows)} outages", file=sys.stderr)
 
 

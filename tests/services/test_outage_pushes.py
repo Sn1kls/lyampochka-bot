@@ -45,6 +45,14 @@ async def test_an_emergency_on_the_building_is_pushed_once(repository: SqlReposi
     }
 
 
+async def test_a_line_switching_is_not_pushed(repository: SqlRepository) -> None:
+    await live_at(repository, "voe:6.1")
+
+    await OutagePushes(repository, {VOE: FakeOutages([], lines_switched=[OUTAGE])}).check(NOW)
+
+    assert await messages(repository) == []
+
+
 async def test_a_moved_end_is_not_a_new_outage(repository: SqlRepository) -> None:
     await live_at(repository, "4.1")
     source = FakeOutages()

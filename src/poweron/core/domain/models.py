@@ -86,6 +86,8 @@ class PlannedWork:
 class OutageKind(StrEnum):
     EMERGENCY = "emergency"
     PLANNED = "planned"
+    # The light may go out for minutes while the line is switched: shown when asked, never pushed.
+    SWITCHING = "switching"
 
 
 @dataclass(frozen=True)

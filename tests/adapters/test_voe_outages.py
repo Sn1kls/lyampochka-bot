@@ -71,6 +71,16 @@ async def test_an_imported_row_is_read_back_by_the_catalogue_ids_in_utc(engine: 
     assert planned.building_names == ("3",)
 
 
+async def test_a_line_switching_is_neither_an_emergency_nor_a_planned_work(engine: Any) -> None:
+    switching = [*EMERGENCY[:4], "switching", *EMERGENCY[5:]]
+    await outages(engine).replace(parsed(switching), NOW)
+
+    [found] = await outages(engine).switchings(CITY, STREET)
+    assert found.building_names == ("1", "1А")
+    assert await outages(engine).emergency_outages(CITY, STREET) == []
+    assert await outages(engine).planned_works(CITY, STREET, NOW) == []
+
+
 async def test_planned_works_ended_before_after_are_left_out(engine: Any) -> None:
     await outages(engine).replace(parsed(PLANNED), NOW)
 
