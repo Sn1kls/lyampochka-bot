@@ -26,9 +26,11 @@ import http.client
 import json
 import os
 import re
+import signal
 import sys
 import time
 from html.parser import HTMLParser
+from types import FrameType
 
 from export_volyn_queues import (
     LATIN_LOOKALIKES,
@@ -64,6 +66,7 @@ NOTICE_CLASS = "text-danger"
 INLINE_TAGS = {"a", "b", "br", "em", "font", "i", "span", "strong", "u"}
 MAX_NOTICES = 10  # the import's limits
 MAX_NOTICE_LENGTH = 1000
+HISTORY_TIMEOUT = 20  # seconds
 
 Row = tuple[str, str, str, tuple[str, ...], str, str, str, str]
 
@@ -155,19 +158,28 @@ def read_notices() -> list[str] | None:
         return None
 
 
+def _give_up(signal_number: int, frame: FrameType | None) -> None:
+    raise TimeoutError("no answer from the disk")
+
+
 def keep(snapshot: dict[str, object]) -> None:
-    """Best effort: the history is on an external disk that may be unplugged."""
+    """Best effort: the history is on an external disk that may be unplugged, or hang while macOS
+    asks the owner to allow it. The outages are sent only after this returns."""
     folder = os.environ.get("VOLYN_HISTORY")
     if not folder:
         return
     line = json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), **snapshot}, ensure_ascii=False)
     # A file per day: a write cut short spoils the rest of its gzip file.
     path = os.path.join(folder, time.strftime("%Y-%m-%d") + ".jsonl.gz")
+    signal.signal(signal.SIGALRM, _give_up)
+    signal.setitimer(signal.ITIMER_REAL, HISTORY_TIMEOUT)
     try:
         with gzip.open(path, "at", encoding="utf-8") as history:
             history.write(line + "\n")
     except OSError as error:
         print(f"  history not written: {error}", file=sys.stderr)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
 
 
 def main() -> None:

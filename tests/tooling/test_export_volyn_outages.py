@@ -2,6 +2,7 @@ import gzip
 import importlib.util
 import json
 import sys
+import threading
 from collections import Counter
 from pathlib import Path
 
@@ -184,3 +185,18 @@ def test_an_unplugged_disk_does_not_stop_the_outages(
     output = capsys.readouterr()
     assert len(json.loads(output.out)["rows"]) == 9
     assert "history not written" in output.err
+
+
+@pytest.mark.usefixtures("quiet_site")
+def test_a_disk_that_hangs_does_not_stop_the_outages(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("VOLYN_HISTORY", str(tmp_path))
+    monkeypatch.setattr(export, "HISTORY_TIMEOUT", 0.05, raising=False)
+    monkeypatch.setattr(export.gzip, "open", lambda *_, **__: threading.Event().wait(3))
+
+    export.main()
+
+    output = capsys.readouterr()
+    assert len(json.loads(output.out)["rows"]) == 9
+    assert "history not written: no answer from the disk" in output.err
