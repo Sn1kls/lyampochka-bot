@@ -211,6 +211,11 @@ def render_day(
     shown = list(queues or subscription.tracked_subqueues)
     if not views and len(subscription.subqueues) <= 1:
         return "\n\n".join([title, missing, _note(subscription.provider)])
+    # The same for every queue of the subscription.
+    limits = [render_limits(views[0], now)] if views and views[0].limited_to else []
+    footer = [*limits, _note(subscription.provider)]
+    if views and views[0].spared:
+        return "\n\n".join([title, *footer])
     not_loaded = texts.QUEUE_NOT_LOADED if day <= today else texts.NO_SCHEDULE_TOMORROW
     blocks = [
         _queue_block(by_queue[queue], day, now)
@@ -220,9 +225,9 @@ def render_day(
     ]
     if len(blocks) == 1:
         header, *rest = blocks[0]
-        return "\n\n".join([f"{title}\n{header}", *rest, _note(subscription.provider)])
+        return "\n\n".join([f"{title}\n{header}", *rest, *footer])
     texts_per_queue = [f"{header}\n" + "\n\n".join(rest) for header, *rest in blocks]
-    return "\n\n".join([title, *texts_per_queue, _note(subscription.provider)])
+    return "\n\n".join([title, *texts_per_queue, *footer])
 
 
 def _queue_block(view: DayView, day: date, now: datetime) -> list[str]:
@@ -252,6 +257,17 @@ def _queue_block(view: DayView, day: date, now: datetime) -> list[str]:
     if view.suspended:
         return [*block, texts.SUSPENDED_DAY]
     return [*block, _lines(view.intervals, day), total]
+
+
+def render_limits(view: DayView, now: datetime) -> str:
+    """Where the schedule applies, if it may not apply here; empty otherwise."""
+    if not view.limited_to:
+        return ""
+    is_today = view.day <= now.astimezone(KYIV).date()
+    return (texts.SPARED_DAY if view.spared else texts.LIMITED_DAY).format(
+        day=texts.TODAY if is_today else texts.TOMORROW,
+        districts=escape(", ".join(view.limited_to)),
+    )
 
 
 def render_next(

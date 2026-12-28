@@ -10,6 +10,7 @@ from poweron.core.ports import Heartbeat
 from poweron.core.services.announcements import Announcements
 from poweron.core.services.backups import Backups
 from poweron.core.services.catalog_age import VoeCatalogAge
+from poweron.core.services.districts import DistrictNoticesCheck
 from poweron.core.services.groups import SubqueueChecker
 from poweron.core.services.notifications import Notifications
 from poweron.core.services.outage_pushes import OutagePushes
@@ -53,6 +54,7 @@ async def run_worker(
     voe_catalog_age: VoeCatalogAge | None = None,
     announcements: Announcements | None = None,
     voe_outages_age: VoeOutagesAge | None = None,
+    district_notices: DistrictNoticesCheck | None = None,
 ) -> None:
     """Runs the jobs until `stop` is set.
 
@@ -86,6 +88,14 @@ async def run_worker(
             group.create_task(
                 repeat(
                     lambda: voe_outages_age.check(datetime.now(UTC)),
+                    stop,
+                    VOE_OUTAGES_AGE_INTERVAL,
+                )
+            )
+        if district_notices is not None:
+            group.create_task(
+                repeat(
+                    lambda: district_notices.check(datetime.now(UTC)),
                     stop,
                     VOE_OUTAGES_AGE_INTERVAL,
                 )

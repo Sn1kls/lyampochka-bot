@@ -8,25 +8,49 @@ piped into the bot: see `scripts/sync_volyn_outages.sh`. The site refreshes it a
 The settlement field matches a substring and results are not capped, so one request per vowel
 covers every settlement. Stdlib only, sequential, at least 1.5 s between requests.
 
+The schedule page is read too: only its text says when the hourly schedule applies in some
+districts of the oblast and not in others; the schedule image, which the server reads, does not.
+
 Output (stdout): JSON `{"rows": [[district, settlement, street, [building, …], kind, start, end,
-reason], …]}`; kind is "emergency" or "planned", start and end are Kyiv wall clock
-"YYYY-MM-DD HH:MM". Rows that apply the hourly schedule are left out: the bot shows those already.
+reason], …], "notices": [text, …]}`; kind is "emergency" or "planned", start and end are Kyiv wall
+clock "YYYY-MM-DD HH:MM". Rows that apply the hourly schedule are left out: the bot shows those
+already. `notices` are the schedule page's lines about districts as they are (the server parses
+them), or null if the page could not be read.
 """
 
+import http.client
 import json
 import re
 import sys
 import time
+from html.parser import HTMLParser
 
-from export_volyn_queues import REQUEST_INTERVAL, VOWELS, TableParser, buildings, post
+from export_volyn_queues import (
+    LATIN_LOOKALIKES,
+    REQUEST_INTERVAL,
+    VOWELS,
+    TableParser,
+    buildings,
+    get,
+    post,
+)
 
 URL = "https://energy.volyn.ua/spozhyvacham/perervy-u-elektropostachanni/chomu-nemaie-elektropostachannia/"
+SCHEDULE_URL = (
+    "https://energy.volyn.ua/spozhyvacham/perervy-u-elektropostachanni/hrafik-vidkliuchen/"
+)
+SCHEDULE_PAGE_MARK = "Архів графіків погодинного відключення"
 USER_AGENT = "poweron-bot (personal use; outages every 5 min)"
 HEADER = ["Район", "Нас. пункт", "Вулиця", "Будинок", "Тип", "Причина"]
 KINDS = {"Аварійне вимкнення": "emergency", "Планове вимкнення": "planned"}
 SCHEDULE_KINDS = {"Застосування ГПВ", "Застосування ГАВ"}
 NOTHING_FOUND = "вимкнень не знайдено"
 DATE_TIME = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d")
+# A line about districts, or a dated one on limits: it may cancel the one about districts.
+NOTICE = re.compile(r"район|^\d\d?\.\d\d?\.\d{4}.*(?:обмежен|графік|відключен)")
+INLINE_TAGS = {"a", "b", "em", "font", "i", "span", "strong", "u"}
+MAX_NOTICES = 10  # the import's limits
+MAX_NOTICE_LENGTH = 1000
 
 Row = tuple[str, str, str, tuple[str, ...], str, str, str, str]
 
@@ -46,7 +70,8 @@ def outage_rows(html: str) -> list[Row]:
     if table[0][: len(HEADER)] != HEADER:
         raise SystemExit(f"unexpected table header: {table[0]}")
     rows: list[Row] = []
-    for district, settlement, street, cell, kind, reason, dates in table[1:]:
+    for district, settlement, street, cell, raw_kind, reason, dates in table[1:]:
+        kind = raw_kind.translate(LATIN_LOOKALIKES)  # «Аварiйне» came with a Latin «i»
         if kind in SCHEDULE_KINDS:
             continue
         if kind not in KINDS:
@@ -62,13 +87,60 @@ def outage_rows(html: str) -> list[Row]:
     return rows
 
 
+class LinesParser(HTMLParser):
+    """The page's visible text, a line per block element."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.lines = [""]
+        self._hidden = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._hidden = tag in {"script", "style"}
+        if tag not in INLINE_TAGS:
+            self.lines.append("")
+
+    def handle_endtag(self, tag: str) -> None:
+        self._hidden = False
+        if tag not in INLINE_TAGS:
+            self.lines.append("")
+
+    def handle_data(self, data: str) -> None:
+        if not self._hidden:
+            self.lines[-1] += data
+
+
+def district_notices(html: str) -> list[str]:
+    """The schedule page's notices, e.g. «28.12.2026 … лише у … районах»."""
+    parser = LinesParser()
+    parser.feed(html)
+    lines = [" ".join(line.split()) for line in parser.lines]
+    if not any(SCHEDULE_PAGE_MARK in line for line in lines):
+        raise ValueError("not the schedule page, layout changed?")
+    notices = [
+        line[:MAX_NOTICE_LENGTH]
+        for line in lines
+        if NOTICE.search(line.translate(LATIN_LOOKALIKES).casefold())
+    ]
+    return notices[:MAX_NOTICES]
+
+
+def read_notices() -> list[str] | None:
+    """Best effort: the outages matter more than the notice."""
+    try:
+        return district_notices(get(SCHEDULE_URL, USER_AGENT))
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        print(f"  no district notices: {error}", file=sys.stderr)
+        return None
+
+
 def main() -> None:
     found: set[Row] = set()
     for vowel in VOWELS:
         found.update(outage_rows(post(URL, {"formCity": vowel, "formStreet": ""}, USER_AGENT)))
         time.sleep(REQUEST_INTERVAL)
     rows = [[*row[:3], list(row[3]), *row[4:]] for row in sorted(found)]
-    json.dump({"rows": rows}, sys.stdout, ensure_ascii=False)
+    json.dump({"rows": rows, "notices": read_notices()}, sys.stdout, ensure_ascii=False)
     print(f"{len(rows)} outages", file=sys.stderr)
 
 

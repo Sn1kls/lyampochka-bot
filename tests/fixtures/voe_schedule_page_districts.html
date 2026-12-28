@@ -1,0 +1,114 @@
+    <!-- InstanceBeginEditable name="pageContent" -->
+
+
+<div class="container text-secondary" style="text-align: left">	
+
+  <h4 class="mb-3 p-2 bg-primary text-white top-pill text-start" >Графіки погодинного відключення</h4>	
+	
+	<p>В українській енергосистемі зберігається дефіцит потужності. Причина - наслідки масштабних пошкоджень енергетичної інфраструктури. НЕК «Укренерго» доводить ПрАТ «Волиньобленерго» обсяги обмеження споживання електричної енергії на  наступну добу у кожну конкретну годину (кількість черг, що необхідно застосувати).</p>
+  <p>На виконання вимог змін до постанови НКРЕКП №332 (постанова №416 від 24.03.2026), а також відповідно до розпоряджень НЕК «Укренерго» оператор системи розподілу до 10:00 доводить до споживачів надані оператором системи передачі <strong>прогнозні обсяги</strong> примусового зменшення відбору електричної енергії та потужності на наступний день. </p>
+  <p><strong>Повідомляємо про можливе коригування, в тому числі скасування, обсягів примусового зменшення  відбору електричної енергії та потужності.</strong></p>
+  <p>Порядок та кількість введення черг ГПВ може коригуватися згідно із розпорядженням диспетчера НЕК «Укренерго» протягом доби. Також можливі екстрені відключення поза графіком у разі, якщо у НЕК «Укренерго» буде  необхідність збалансувати енергосистему.</p>
+  <p>Час відключення та відновлення електропостачання&nbsp;може відрізнятись від заявленого у графіку на 20-30 хвилин. Таке відхилення пов'язане із технологічним процесом перемикання черг службами «Волиньобленерго».<strong> </strong></p>
+  <p class="text-danger"><strong>28.12.2026 будуть застосовуватись заходи обмеження споживання лише у Камінь-Каширському та Ковельському районах Волинської області (для інших районів області без обмежень).</strong></p>
+	
+<div class=" d-none d-lg-block">
+		<iframe height="1200px"  frameborder="0" src = "https://voe-poweron.inneti.net/schedule_queues" class="w-100" id="rubberFrame"></iframe>
+	</div>
+	
+	<div class="d-lg-none">
+		<iframe height="400px" frameborder="0" src = "https://voe-poweron.inneti.net/schedule_queues" class="w-100" id="rubberFrame"></iframe>
+	</div>
+	
+	
+<a name="move"></a>
+	<hr>
+	<strong>Пошук вашої адреси у графіках погодинного відключення</strong><br />
+<p class='alert alert-secondary rounded p-1'><strong>Інформація щодо графіків погодинного відключення актуалізується кожні 60 хвилин.</strong><br>Оновлено: 28-12-2026 18:00 </p><form action="/spozhyvacham/perervy-u-elektropostachanni/hrafik-vidkliuchen/pagephp.php#move" method="post"> 
+	<div class="form-group mb-3">
+		<select class="form-select mt-1" aria-label="formGpvDate" name="formGpvDate" id="formGpvDate" required>
+  	
+		<option value="">Виберіть дату ГПВ*</option>
+  	<option value="2026-12-28">2026-12-28</option>
+  	<option value="2026-12-29">2026-12-29</option>
+  
+	</select>		
+		<input class="form-control mt-1" type="text" placeholder="Вкажіть населений пункт*" aria-label="formCity" name="formCity" id="formCity" required>
+		<input class="form-control mt-1" type="text" placeholder="та\або назву вулиці" aria-label="formStreet" name="formStreet" id="formStreet" >
+	</div>
+	
+							<div class="form-group mb-3 visually-hidden">
+              <input class="form-control border-primary" value="searchFromForm" name="searchForm" type="text" required  >
+              </div>
+	
+	<button type="submit" class="btn btn-primary mt-2" id="btnts" disabled>Вибрати</button>
+</form>
+
+
+	* поля позначені "*" є обов'язковими для заповнення.
+	<br>
+	<hr>
+<p>Щоб успішно скористатися формою пошуку на сайті,  дотримуйтесь таких рекомендацій.</p>
+<p>• Поля, позначені символом «*», є обов&rsquo;язковими для  заповнення.</p>
+<p>• Пошук можна здійснити:</p>
+<p>– лише за назвою населеного пункту або</p>
+<p>– за назвою населеного пункту та вулиці одночасно.</p>
+<p>• Назви населених пунктів та вулиць вводьте без  скорочень.</p>
+<p>У графу «Населений пункт» вписуйте тільки назву, без  «місто», «с.» тощо.</p>
+<p>Правильно: Омеляник. Неправильно: село Омеляник.</p>
+<p>У графу «Назва вулиці» також вписуйте лише назву, без  «вул.», «пр.», «пров.».</p>
+<p>Правильно: Лесі Українки. Неправильно: вул. Лесі  Українки.</p>
+<p>• Регістр літер не має значення: система однаково  розпізнає ОМЕЛЯНИК, Омеляник, омеляник.</p>
+<hr>
+	<div class="row mb-2">
+	<div class="col-lg-3 col-sm-6 col-12 mb-1">
+  	<a href="/spozhyvacham/perervy-u-elektropostachanni/chomu-nemaie-elektropostachannia/" target="_blank" rel="nofollow" class="btn btn-outline-primary h-100 w-100 p-1 d-flex align-items-center text-start rounded fs-7" />
+    	<img src="/images/main-icons/чне.png" class="mx-1 my-1" alt="" />
+			Актуальна інформація про час початку та закінчення перерви електропостачання
+  	</a>
+  </div>
+	<div class="col-lg-3 col-sm-6 col-12 mb-1">
+  	<a href="/spozhyvacham/perervy-u-elektropostachanni/form/" target="_blank" rel="nofollow" class="btn btn-outline-primary h-100 w-100 p-1 d-flex align-items-center text-start rounded fs-7" />
+    	<img src="/images/icons/перервиФорма.png" class="mx-1 my-1" alt="" />
+			Повідомити про розбіжності у графіку
+  	</a>
+  </div>
+	
+
+<div class="col-lg-3 col-sm-6 col-12 mb-1">
+		<a href="viber://pa?chatURI=botvoe" target="_blank" rel="nofollow" class="btn btn-outline-primary h-100 w-100 p-1 d-flex align-items-center text-start rounded fs-7" />
+			<img src="/images/main-icons/bot-vb.png" class="mx-2 my-1" alt="" />
+			Дізнатись чергу через Viber-бот
+		</a>
+	</div>
+	
+	<div class="col-lg-3 col-sm-6 col-12 mb-1">
+  	<a href="/spozhyvacham/perervy-u-elektropostachanni/hrafik-vidkliuchen-arc/" target="_blank" rel="nofollow" class="btn btn-outline-primary h-100 w-100 p-1 d-flex align-items-center text-start rounded fs-7" />
+    	<img src="/images/icons/gpvArc.png" class="mx-1 my-1" alt="" />
+			Архів графіків погодинного відключення
+  	</a>
+  </div>
+	
+	
+	</div>
+	
+	<div class="row">
+        <div class="col-lg-3 col-sm-6 col-12 mb-1">
+        <a href="/spozhyvacham/perervy-u-elektropostachanni/cherga/#move" target="_blank" rel="nofollow" class="btn btn-outline-primary h-100 w-100 p-1 d-flex align-items-center text-start rounded fs-7" />
+            <img src="/images/icons/інфЗагЗборів.png" class="mx-1 my-1" alt="" />
+                Визначити чергу за адресою
+        </a>
+      </div>
+        <div class="col-lg-3 col-sm-6 col-12 mb-1">
+        <a href="https://energy.volyn.ua/spozhyvacham/perervy-u-elektropostachanni/obsiahy-prymusovoho-zmenshennia-vidboru/" target="_blank" rel="nofollow" class="btn btn-outline-primary h-100 w-100 p-1 d-flex align-items-center text-start rounded fs-7" />
+            <img src="/images/icons/ПрогнозніОбсяги.png" class="mx-1 my-1" alt="" />
+                Прогнозні обсяги примусового зменшення відбору електричної енергії та потужності
+        </a>
+      </div>
+	</div>
+
+</div>
+
+
+
+<!-- InstanceEndEditable -->

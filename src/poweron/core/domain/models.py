@@ -223,14 +223,29 @@ class DeliveryTarget:
 
 
 @dataclass(frozen=True)
+class DistrictLimits:
+    """The only districts where a day's schedule applies; `spared`: the address is not in them.
+    It is False for a subscription whose district is not known, e.g. one by queue."""
+
+    districts: tuple[str, ...]
+    spared: bool
+
+
+@dataclass(frozen=True)
 class DayView:
-    """One subqueue's schedule for one day; `published_at` is when the source published it."""
+    """One subqueue's schedule for one day; `published_at` is when the source published it.
+
+    `limited_to`: the only districts it applies in, for a subscription not known to be in them.
+    A `spared` one is outside them, so its day is all light.
+    """
 
     cherg_gpv: str
     day: date
     intervals: list[Interval]
     published_at: datetime
     checked_at: datetime
+    limited_to: tuple[str, ...] = ()
+    spared: bool = False
 
     @property
     def suspended(self) -> bool:
@@ -257,6 +272,7 @@ class AlertKind(StrEnum):
     VOE_CATALOG_STALE = "voe_catalog_stale"
     VOE_CATALOG_IMPORTED = "voe_catalog_imported"
     VOE_OUTAGES_STALE = "voe_outages_stale"
+    VOE_DISTRICTS_UNREADABLE = "voe_districts_unreadable"
     SCHEDULE_SUSPENDED = "schedule_suspended"
 
 

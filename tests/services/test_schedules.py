@@ -65,7 +65,7 @@ async def test_day_view_carries_intervals_and_timestamps(
     repository: SqlRepository, schedules: Schedules, subscription: Subscription
 ) -> None:
     await save(repository, day_schedule(outages={"10:00": "1", "10:30": "1"}))
-    [view] = await schedules.day(subscription, TODAY)
+    [view] = await schedules.day(subscription, TODAY, NOW)
     assert view.cherg_gpv == "4.1"
     assert view.day == TODAY
     assert view.published_at == NOW
@@ -77,7 +77,7 @@ async def test_day_view_carries_intervals_and_timestamps(
 async def test_day_without_a_version_is_none(
     schedules: Schedules, subscription: Subscription
 ) -> None:
-    assert await schedules.day(subscription, TOMORROW) == []
+    assert await schedules.day(subscription, TOMORROW, NOW) == []
 
 
 async def test_next_event_within_today(
@@ -223,9 +223,11 @@ async def test_day_shows_tracked_queues_and_any_queue_of_the_building_on_request
     await save(repository, day_schedule(cherg_gpv="4.1"))
     await save(repository, day_schedule(cherg_gpv="9.9"))
 
-    assert [view.cherg_gpv for view in await schedules.day(two_queues, TODAY)] == ["4.1"]
-    assert [view.cherg_gpv for view in await schedules.day(two_queues, TODAY, "2.2")] == ["2.2"]
-    assert await schedules.day(two_queues, TODAY, "9.9") == []
+    assert [view.cherg_gpv for view in await schedules.day(two_queues, TODAY, NOW)] == ["4.1"]
+    assert [view.cherg_gpv for view in await schedules.day(two_queues, TODAY, NOW, "2.2")] == [
+        "2.2"
+    ]
+    assert await schedules.day(two_queues, TODAY, NOW, "9.9") == []
 
 
 async def test_next_event_is_per_tracked_queue_that_has_one(

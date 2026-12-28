@@ -589,3 +589,13 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - YASNO suspends today and tomorrow together, so a new «tomorrow» that comes already suspended at 00:00 would have been a push at midnight.
 - Fix: a suspended day that had no schedule yet is not news when the day before is suspended too; a tomorrow whose schedule is cancelled still is.
 - Known limits: the start is two pushes when both days had a schedule. Kyiv oblast's mirror does not show the shutdowns, though DTEK named two of its districts.
+
+## 2026-12-28: Volyn: a schedule for some districts only
+
+- Reported by the owner: on 28 December Ківерці (queue 2.1) had light while the bot showed outages and reminded of them. The oblenergo applied the schedule only in Камінь-Каширський and Ковельський districts; all 104 Volyn addresses in the bot were in the other two. The image the bot reads has no districts, only the site's page says it in words (`docs/volyn-notes.md`).
+- Done: the Mac sends that notice with the outages. For an address in a district that is not listed the day has no reminders, no pushes about a changed schedule and no outages for the router; «Графік» and «Що далі» say «Сьогодні у твоєму районі без обмежень». A subscription by queue keeps the schedule and is told which districts it is for.
+- Decisions: an unclear or old notice changes nothing and alerts the admin, because a wrongly silenced district is worse than a false reminder.
+- Also fixed: emergency outages typed «Аварiйне» with a Latin «i» were dropped by the export.
+- After the release: `make install-volyn-sync` on the Mac. Not before it: the old import refuses a snapshot with `notices`.
+- Known limits: if the schedule for tomorrow comes before the notice, its push goes out to everyone, and nothing corrects it but the bot's own screens. If a district is added during the day, its users learn it from the reminders, not from a push.
+- Open: «Оперативне перемиканя» on the outages page, still skipped.

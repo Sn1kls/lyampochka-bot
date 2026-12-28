@@ -95,19 +95,29 @@ class DirectHandler(urllib.request.HTTPSHandler):
 
 
 def post(url: str, fields: dict[str, str], user_agent: str) -> str:
-    """A form POST, retried with a growing pause; also used by export_volyn_outages.py."""
+    """A form POST; also used by export_volyn_outages.py."""
     body = urllib.parse.urlencode(fields).encode()
-    request = urllib.request.Request(url, data=body, headers={"User-Agent": user_agent})
+    return answer(urllib.request.Request(url, data=body, headers={"User-Agent": user_agent}))
+
+
+def get(url: str, user_agent: str) -> str:
+    """One quick try, for a page that may be missed."""
+    request = urllib.request.Request(url, headers={"User-Agent": user_agent})
+    return answer(request, attempts=1, timeout=20)
+
+
+def answer(request: urllib.request.Request, attempts: int = ATTEMPTS, timeout: int = 120) -> str:
+    """The page, retried with a growing pause."""
     opener = urllib.request.build_opener(DirectHandler)
     attempt = 1
     while True:
         try:
-            with opener.open(request, timeout=120) as response:
+            with opener.open(request, timeout=timeout) as response:
                 return str(response.read().decode("utf-8"))
         except (urllib.error.URLError, TimeoutError) as error:
-            if attempt == ATTEMPTS:
+            if attempt == attempts:
                 raise
-            print(f"  retry {fields}: {error}", file=sys.stderr)
+            print(f"  retry {request.full_url} {request.data!r}: {error}", file=sys.stderr)
             time.sleep(10 * attempt)
             attempt += 1
 

@@ -160,11 +160,11 @@ async def test_a_suspended_tomorrow_is_not_reminded_of(world: World) -> None:
 
 
 async def test_the_router_knows_of_no_outage(world: World) -> None:
-    await world.subscribe(QUEUE)
+    subscription = await world.subscribe(QUEUE)
     await world.poll(NOW, applies())
     await world.poll(later(5), suspended())
 
-    assert await Schedules(world.repository).outages([QUEUE], later(6)) == []
+    assert await Schedules(world.repository).outages(subscription, later(6)) == []
 
 
 async def test_the_day_says_it_is_suspended(world: World) -> None:
@@ -172,8 +172,8 @@ async def test_the_day_says_it_is_suspended(world: World) -> None:
     await world.poll(NOW, suspended(), applies(TOMORROW))
     schedules = Schedules(world.repository)
 
-    [today] = await schedules.day(subscription, TODAY)
-    [tomorrow] = await schedules.day(subscription, TOMORROW)
+    [today] = await schedules.day(subscription, TODAY, NOW)
+    [tomorrow] = await schedules.day(subscription, TOMORROW, NOW)
 
     assert (today.suspended, tomorrow.suspended) == (True, False)
 

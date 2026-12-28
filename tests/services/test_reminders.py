@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta
+from collections.abc import Set
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -199,11 +200,11 @@ async def test_switching_between_power_never_reminds_about_power_returning(
 
 class FailingQueue(Schedules):
     async def queue_events(
-        self, cherg_gpv: str, now: datetime, *, exact: bool = False
+        self, cherg_gpv: str, now: datetime, spared_days: Set[date], *, exact: bool = False
     ) -> list[NextEvent]:
         if cherg_gpv == "2.2":
             raise RuntimeError("broken")
-        return await super().queue_events(cherg_gpv, now, exact=exact)
+        return await super().queue_events(cherg_gpv, now, spared_days, exact=exact)
 
 
 async def test_a_failing_subscription_does_not_drop_the_others(
@@ -233,10 +234,10 @@ async def test_a_queue_shared_by_subscriptions_is_computed_once_per_tick(
         calls = 0
 
         async def queue_events(
-            self, cherg_gpv: str, now: datetime, *, exact: bool = False
+            self, cherg_gpv: str, now: datetime, spared_days: Set[date], *, exact: bool = False
         ) -> list[NextEvent]:
             Counting.calls += 1
-            return await super().queue_events(cherg_gpv, now, exact=exact)
+            return await super().queue_events(cherg_gpv, now, spared_days, exact=exact)
 
     await Reminders(repository, Counting(repository)).tick(kyiv(TODAY, 19, 45))
 
