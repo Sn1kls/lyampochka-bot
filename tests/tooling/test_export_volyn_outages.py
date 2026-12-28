@@ -64,11 +64,27 @@ def test_the_notice_about_districts_is_found_on_the_schedule_page() -> None:
     assert export.district_notices(page) == [NOTICE]
 
 
-def test_a_dated_notice_without_districts_is_sent_too() -> None:
+@pytest.mark.parametrize(
+    ("addition", "sent"),
+    [
+        ("<p>28.12.2026 з 16:00 графіки діють всюди</p>", "28.12.2026 з 16:00 графіки діють всюди"),
+        ("<p>УВАГА! З 14:00 – по всій області</p>", "УВАГА! З 14:00 – по всій області"),
+        ('<p class="mb-1 text-danger"><b>З 14:00</b> для всіх</p>', "З 14:00 для всіх"),
+    ],
+)
+def test_a_notice_that_may_cancel_the_one_about_districts_is_sent_too(
+    addition: str, sent: str
+) -> None:
     page = (FIXTURES / "voe_schedule_page_districts.html").read_text()
-    whole = "28.12.2026 з 16:00 обмеження діють по всій області"
 
-    assert export.district_notices(page.replace("<hr>", f"<p>{whole}</p>", 1)) == [NOTICE, whole]
+    assert export.district_notices(page.replace("<hr>", addition, 1)) == [NOTICE, sent]
+
+
+def test_a_line_break_does_not_cut_the_notice() -> None:
+    page = (FIXTURES / "voe_schedule_page_districts.html").read_text()
+    longer = page.replace("обмежень).</strong>", "обмежень)<br>з 08:00 до 12:00.</strong>")
+
+    assert export.district_notices(longer) == [f"{NOTICE[:-1]} з 08:00 до 12:00."]
 
 
 def test_a_hidden_notice_is_not_a_notice() -> None:

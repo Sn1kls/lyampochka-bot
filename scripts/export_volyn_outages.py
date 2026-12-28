@@ -46,9 +46,10 @@ KINDS = {"Аварійне вимкнення": "emergency", "Планове в�
 SCHEDULE_KINDS = {"Застосування ГПВ", "Застосування ГАВ"}
 NOTHING_FOUND = "вимкнень не знайдено"
 DATE_TIME = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d")
-# A line about districts, or a dated one on limits: it may cancel the one about districts.
-NOTICE = re.compile(r"район|^\d\d?\.\d\d?\.\d{4}.*(?:обмежен|графік|відключен)")
-INLINE_TAGS = {"a", "b", "em", "font", "i", "span", "strong", "u"}
+# A line about districts, or one that may cancel it. The site also marks its notices red.
+NOTICE = re.compile(r"район|всій області|^\d\d?\.\d\d?\.\d{4}.*(?:обмежен|графік|відключен)")
+NOTICE_CLASS = "text-danger"
+INLINE_TAGS = {"a", "b", "br", "em", "font", "i", "span", "strong", "u"}
 MAX_NOTICES = 10  # the import's limits
 MAX_NOTICE_LENGTH = 1000
 
@@ -93,12 +94,17 @@ class LinesParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.lines = [""]
+        self.marked: set[int] = set()  # indexes of the lines in the notices' colour
         self._hidden = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self._hidden = tag in {"script", "style"}
         if tag not in INLINE_TAGS:
             self.lines.append("")
+        if tag == "br":
+            self.lines[-1] += " "
+        if NOTICE_CLASS in (dict(attrs).get("class") or "").split():
+            self.marked.add(len(self.lines) - 1)
 
     def handle_endtag(self, tag: str) -> None:
         self._hidden = False
@@ -119,8 +125,9 @@ def district_notices(html: str) -> list[str]:
         raise ValueError("not the schedule page, layout changed?")
     notices = [
         line[:MAX_NOTICE_LENGTH]
-        for line in lines
-        if NOTICE.search(line.translate(LATIN_LOOKALIKES).casefold())
+        for index, line in enumerate(lines)
+        if (line and index in parser.marked)
+        or NOTICE.search(line.translate(LATIN_LOOKALIKES).casefold())
     ]
     return notices[:MAX_NOTICES]
 
