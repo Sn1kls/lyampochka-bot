@@ -12,7 +12,7 @@ from poweron.core.services.outage_pushes import OutagePushes
 from poweron.core.services.subscriptions import Subscriptions
 from tests.fakes import FakeAlerter
 from tests.services.conftest import NOW
-from tests.services.test_current_outages import OUTAGE, WORK, FakeOutages
+from tests.services.test_current_outages import OUTAGE, WORK, FakeOutages, FakeSwitchings
 from tests.services.test_planned_works import STUSA, messages, subscribe
 
 
@@ -43,6 +43,14 @@ async def test_an_emergency_on_the_building_is_pushed_once(repository: SqlReposi
         "ends_at": OUTAGE.ends_at.isoformat(),
         "reason": "Пошкодження КЛ",
     }
+
+
+async def test_a_line_switching_is_not_pushed(repository: SqlRepository) -> None:
+    await live_at(repository, "voe:6.1")
+
+    await OutagePushes(repository, {VOE: FakeSwitchings(outages=[])}).check(NOW)
+
+    assert await messages(repository) == []
 
 
 async def test_a_moved_end_is_not_a_new_outage(repository: SqlRepository) -> None:

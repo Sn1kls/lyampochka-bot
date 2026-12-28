@@ -6,7 +6,7 @@ energy.volyn.ua) and pipes its JSON into `python -m poweron.import_voe_outages`.
 
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError
@@ -24,6 +24,8 @@ from poweron.core.domain.providers import (
 )
 
 MAX_SNAPSHOT_BYTES = 5_000_000
+# A switching lasts minutes, so it needs a fresher snapshot than an outage: three missed exports.
+SWITCHING_MAX_AGE = timedelta(minutes=15)
 
 Name = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 BuildingName = Annotated[str, StringConstraints(min_length=1, max_length=64)]
@@ -35,7 +37,7 @@ Row = tuple[
     Name,  # settlement
     Name,  # street
     Annotated[list[BuildingName], Field(min_length=1, max_length=1000)],
-    Literal["emergency", "planned"],
+    Literal["emergency", "planned", "switching"],
     WallClock,  # start
     WallClock,  # expected end
     Reason,
@@ -124,8 +126,8 @@ def _from_kyiv(wall_clock: str) -> datetime:
 
 
 class VoeOutages:
-    """`CurrentOutageSource` for Volyn: the last snapshot, ignored once it is older than
-    VOE_OUTAGES_MAX_AGE."""
+    """`CurrentOutageSource` and `LineSwitchingSource` for Volyn: the last snapshot, ignored once
+    it is older than VOE_OUTAGES_MAX_AGE (SWITCHING_MAX_AGE)."""
 
     def __init__(
         self, engine: AsyncEngine, clock: Callable[[], datetime] = lambda: datetime.now(UTC)
@@ -146,8 +148,18 @@ class VoeOutages:
             OutageKind.PLANNED, city_id, street_id, voe_outages.c.ends_at > after
         )
 
+    async def switchings(self, city_id: int, street_id: int) -> list[PlannedWork]:
+        return await self._works(
+            OutageKind.SWITCHING, city_id, street_id, max_age=SWITCHING_MAX_AGE
+        )
+
     async def _works(
-        self, kind: OutageKind, city_id: int, street_id: int, *conditions: ColumnElement[bool]
+        self,
+        kind: OutageKind,
+        city_id: int,
+        street_id: int,
+        *conditions: ColumnElement[bool],
+        max_age: timedelta = VOE_OUTAGES_MAX_AGE,
     ) -> list[PlannedWork]:
         async with self._engine.connect() as connection:
             fetched_at = await connection.scalar(
@@ -155,7 +167,7 @@ class VoeOutages:
                     catalog_cache.c.key == VOE_OUTAGES_SNAPSHOT_KEY
                 )
             )
-            if fetched_at is None or fetched_at < self._clock() - VOE_OUTAGES_MAX_AGE:
+            if fetched_at is None or fetched_at < self._clock() - max_age:
                 return []
             rows = await connection.execute(
                 select(voe_outages).where(
