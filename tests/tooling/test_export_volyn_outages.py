@@ -140,19 +140,21 @@ def quiet_site(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("quiet_site")
-def test_every_run_adds_its_snapshot_to_the_history(
+def test_every_run_adds_its_snapshot_to_the_file_of_the_day(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    history = tmp_path / "history.jsonl.gz"
-    monkeypatch.setenv("VOLYN_HISTORY", str(history))
+    monkeypatch.setenv("VOLYN_HISTORY", str(tmp_path))
+    monkeypatch.setattr(
+        export.time, "strftime", lambda form: form.replace("%Y-%m-%d", "2026-12-28")
+    )
 
     export.main()
     sent = json.loads(capsys.readouterr().out)
     export.main()
 
-    with gzip.open(history, "rt", encoding="utf-8") as lines:
+    with gzip.open(tmp_path / "2026-12-28.jsonl.gz", "rt", encoding="utf-8") as lines:
         first, second = map(json.loads, lines)
-    assert export.DATE_TIME.fullmatch(first.pop("at"))
+    assert first.pop("at").startswith("2026-12-28 ")
     assert first == sent
     assert second["rows"] == sent["rows"]
 
@@ -161,7 +163,7 @@ def test_every_run_adds_its_snapshot_to_the_history(
 def test_an_unplugged_disk_does_not_stop_the_outages(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("VOLYN_HISTORY", str(tmp_path / "unplugged" / "history.jsonl.gz"))
+    monkeypatch.setenv("VOLYN_HISTORY", str(tmp_path / "unplugged"))
 
     export.main()
 

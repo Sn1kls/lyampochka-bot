@@ -17,8 +17,8 @@ reason], …], "notices": [text, …]}`; kind is one of KINDS, start and end are
 already. `notices` are the schedule page's lines about districts as they are (the server parses
 them), or null if the page could not be read.
 
-With VOLYN_HISTORY set, every snapshot is also added to that file (gzip JSON Lines, with the time in
-"at"), to see later how long the rows stay and what a line switching turns into.
+With VOLYN_HISTORY set, every snapshot is also added to the day's file in that folder (gzip JSON
+Lines, with the time in "at"), to see later how long the rows stay and what a line switching turns into.
 """
 
 import gzip
@@ -153,15 +153,17 @@ def read_notices() -> list[str] | None:
         return None
 
 
-def keep(snapshot: str) -> None:
+def keep(snapshot: dict[str, object]) -> None:
     """Best effort: the history is on an external disk that may be unplugged."""
-    path = os.environ.get("VOLYN_HISTORY")
-    if not path:
+    folder = os.environ.get("VOLYN_HISTORY")
+    if not folder:
         return
+    line = json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), **snapshot}, ensure_ascii=False)
+    # A file per day: a write cut short spoils the rest of its gzip file.
+    path = os.path.join(folder, time.strftime("%Y-%m-%d") + ".jsonl.gz")
     try:
-        # ponytail: one file that only grows; delete it once the switchings are understood.
         with gzip.open(path, "at", encoding="utf-8") as history:
-            history.write(f'{{"at": "{time.strftime("%Y-%m-%d %H:%M")}", {snapshot[1:]}\n')
+            history.write(line + "\n")
     except OSError as error:
         print(f"  history not written: {error}", file=sys.stderr)
 
@@ -172,8 +174,8 @@ def main() -> None:
         found.update(outage_rows(post(URL, {"formCity": vowel, "formStreet": ""}, USER_AGENT)))
         time.sleep(REQUEST_INTERVAL)
     rows = [[*row[:3], list(row[3]), *row[4:]] for row in sorted(found)]
-    snapshot = json.dumps({"rows": rows, "notices": read_notices()}, ensure_ascii=False)
-    sys.stdout.write(snapshot)
+    snapshot = {"rows": rows, "notices": read_notices()}
+    json.dump(snapshot, sys.stdout, ensure_ascii=False)
     keep(snapshot)
     print(f"{len(rows)} outages", file=sys.stderr)
 

@@ -130,9 +130,10 @@ class CurrentOutageSource(EmergencyOutageSource, PlannedWorkSource, Protocol):
     """A region whose oblenergo lists both kinds of outage."""
 
 
+@runtime_checkable
 class LineSwitchingSource(Protocol):
     async def switchings(self, city_id: int, street_id: int) -> list[PlannedWork]:
-        """The street's buildings being moved to another line."""
+        """The street's buildings listed as being moved to another line, whatever end they have."""
         ...
 
 

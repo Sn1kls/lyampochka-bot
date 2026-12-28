@@ -81,6 +81,16 @@ async def test_a_line_switching_is_neither_an_emergency_nor_a_planned_work(engin
     assert await outages(engine).planned_works(CITY, STREET, NOW) == []
 
 
+async def test_a_line_switching_is_forgotten_sooner_than_an_outage(engine: Any) -> None:
+    switching = [*EMERGENCY[:4], "switching", *EMERGENCY[5:]]
+    await outages(engine).replace(parsed(EMERGENCY, switching), NOW)
+    later = outages(engine, NOW + timedelta(minutes=16))
+
+    assert await outages(engine, NOW + timedelta(minutes=15)).switchings(CITY, STREET)
+    assert await later.switchings(CITY, STREET) == []
+    assert await later.emergency_outages(CITY, STREET)
+
+
 async def test_planned_works_ended_before_after_are_left_out(engine: Any) -> None:
     await outages(engine).replace(parsed(PLANNED), NOW)
 

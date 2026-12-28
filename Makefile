@@ -67,12 +67,12 @@ sync-volyn:
 
 VOLYN_SYNC_DIR = $(HOME)/.local/share/lyampochka-volyn-sync
 # In the main checkout, also when installed from a worktree, which is deleted later.
-VOLYN_HISTORY = $(abspath $(shell git rev-parse --path-format=absolute --git-common-dir)/../data/volyn-outages.jsonl.gz)
+VOLYN_HISTORY = $(abspath $(shell git rev-parse --path-format=absolute --git-common-dir)/../data/volyn-outages)
 
 install-volyn-sync:
 	@test -n "$(TARGET)" || (echo "usage: make install-volyn-sync TARGET=user@server" && exit 1)
 	@# launchd jobs may not read /Volumes/*, so the job runs copies kept in the home folder.
-	mkdir -p $(VOLYN_SYNC_DIR) $(dir $(VOLYN_HISTORY))
+	mkdir -p $(VOLYN_SYNC_DIR) $(VOLYN_HISTORY)
 	cp scripts/sync_volyn_queues.sh scripts/export_volyn_queues.py \
 		scripts/sync_volyn_outages.sh scripts/export_volyn_outages.py $(VOLYN_SYNC_DIR)/
 	@set -e; for job in volyn-sync volyn-outages; do \

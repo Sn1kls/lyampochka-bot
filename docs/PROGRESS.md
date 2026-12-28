@@ -603,7 +603,7 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 ## 2026-12-28: Volyn: a line being switched
 
 - Asked by the owner: what is «Оперативне перемиканя», which the outages export skipped. The oblenergo calls it a loss of power for 1–10 minutes while consumers are moved to another line; on the site the rows often stay longer (`docs/volyn-notes.md`).
-- Done: «Що далі» and today's «Графік» say that the line is being switched and the light may go out for a while. An emergency or a planned outage on the same building wins.
+- Done: «Що далі» and today's «Графік» say that the line is being switched and the light may go out for a while. An emergency or a planned outage on the same building wins. The line is shown while the site lists it, whatever end it promises, but only from a snapshot of the last 15 minutes.
 - Decision: no pushes. The site is read every 5 minutes, so a push would often come after the light is back, and one wave may cover hundreds of streets at night.
 - The Mac keeps every outages snapshot on the SSD, not only the switchings: only together they show whether a switching turns into an emergency. Pushes are decided again with a few weeks of it.
 - After the release: `make install-volyn-sync` on the Mac. Not before it: the old import skips the new kind, and refuses a snapshot that has nothing else.

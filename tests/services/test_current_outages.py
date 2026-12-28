@@ -28,7 +28,6 @@ WORK = replace(OUTAGE, id=2, ends_at=NOW + timedelta(hours=5), reason="Ремо�
 class FakeOutages:
     outages: list[PlannedWork] = field(default_factory=lambda: [OUTAGE])
     works: list[PlannedWork] = field(default_factory=list)
-    lines_switched: list[PlannedWork] = field(default_factory=list)
     error: Exception | None = None
     delay: float = 0.0
     calls: list[str] = field(default_factory=list)
@@ -46,9 +45,6 @@ class FakeOutages:
         self.asked_buildings.append(set(buildings))
         return await self._answer("planned", self.works, street_id)
 
-    async def switchings(self, city_id: int, street_id: int) -> list[PlannedWork]:
-        return await self._answer("switching", self.lines_switched, street_id)
-
     async def _answer(
         self, kind: str, items: list[PlannedWork], street_id: int
     ) -> list[PlannedWork]:
@@ -57,6 +53,14 @@ class FakeOutages:
         if self.error:
             raise self.error
         return [item for item in items if item.street_id == street_id]
+
+
+@dataclass
+class FakeSwitchings(FakeOutages):
+    lines_switched: list[PlannedWork] = field(default_factory=lambda: [OUTAGE])
+
+    async def switchings(self, city_id: int, street_id: int) -> list[PlannedWork]:
+        return await self._answer("switching", self.lines_switched, street_id)
 
 
 def outages(source: FakeOutages, timeout: float = 3.0) -> CurrentOutages:
@@ -121,17 +125,29 @@ async def test_an_emergency_wins_and_planned_works_are_not_asked(home: Subscript
 
 
 async def test_a_line_switching_is_shown_when_there_is_no_outage(home: Subscription) -> None:
-    source = FakeOutages(outages=[], lines_switched=[OUTAGE])
-    current = CurrentOutages({TOE: source}, {TOE: source})
+    found = await outages(FakeSwitchings(outages=[])).current(home, NOW)
 
-    assert await current.current(home, NOW) == CurrentOutage(OutageKind.SWITCHING, OUTAGE)
+    assert found == CurrentOutage(OutageKind.SWITCHING, OUTAGE)
+
+
+async def test_a_line_switching_of_other_buildings_is_not_shown(repository: SqlRepository) -> None:
+    neighbour = await subscribe(repository, "102", building_name="5")
+
+    assert await outages(FakeSwitchings(outages=[])).current(neighbour, NOW) is None
+
+
+async def test_a_line_switching_is_shown_while_listed_even_past_its_end(home: Subscription) -> None:
+    late = replace(OUTAGE, ends_at=NOW - timedelta(minutes=2))
+
+    found = await outages(FakeSwitchings(outages=[], lines_switched=[late])).current(home, NOW)
+
+    assert found == CurrentOutage(OutageKind.SWITCHING, late)
 
 
 async def test_a_planned_work_wins_over_a_line_switching(home: Subscription) -> None:
-    source = FakeOutages(outages=[], works=[WORK], lines_switched=[OUTAGE])
-    current = CurrentOutages({TOE: source}, {TOE: source})
+    found = await outages(FakeSwitchings(outages=[], works=[WORK])).current(home, NOW)
 
-    assert await current.current(home, NOW) == CurrentOutage(OutageKind.PLANNED, WORK)
+    assert found == CurrentOutage(OutageKind.PLANNED, WORK)
 
 
 async def test_a_failure_is_remembered_for_a_minute(home: Subscription) -> None:

@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import Mapping
 from datetime import datetime, timedelta
+from typing import cast
 
 from poweron.core.domain.models import (
     Address,
@@ -30,11 +31,9 @@ class CurrentOutages:
     def __init__(
         self,
         sources: Mapping[str, CurrentOutageSource],
-        switching_sources: Mapping[str, LineSwitchingSource] | None = None,
         timeout: float = TIMEOUT_SEC,
     ) -> None:
         self._sources = sources
-        self._switching_sources = switching_sources or {}
         self._timeout = timeout
         # (region, kind, city id, street id, building) → (expires at, works); per building,
         # because some sources answer per building.
@@ -48,7 +47,7 @@ class CurrentOutages:
             return None
         address = subscription.address
         kinds = [OutageKind.EMERGENCY, OutageKind.PLANNED]
-        if subscription.provider in self._switching_sources:
+        if isinstance(source, LineSwitchingSource):
             kinds.append(OutageKind.SWITCHING)
         # One budget for all requests, so the user never waits longer than the timeout.
         deadline = asyncio.get_running_loop().time() + self._timeout
@@ -61,7 +60,9 @@ class CurrentOutages:
                 address.building_name,
             )
             for work in await self._works(source, key, address, now, deadline):
-                if work.going_on(address.building_name, now):
+                # A switching outlives its promised end on the site: it goes on while listed.
+                still_listed = kind is OutageKind.SWITCHING and work.affects(address.building_name)
+                if still_listed or work.going_on(address.building_name, now):
                     return CurrentOutage(kind, work)
         return None
 
@@ -89,7 +90,7 @@ class CurrentOutages:
                         address.city_id, address.street_id, now, buildings
                     )
                 else:
-                    works = await self._switching_sources[key[0]].switchings(
+                    works = await cast(LineSwitchingSource, source).switchings(
                         address.city_id, address.street_id
                     )
         except (SourceError, TimeoutError) as error:
