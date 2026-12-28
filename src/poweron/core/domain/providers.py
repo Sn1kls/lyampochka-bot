@@ -27,9 +27,15 @@ HOE_CACHE_PREFIX = "hoe:"
 VOE_CACHE_PREFIX = "voe:"
 # The catalog_cache row whose `fetched_at` is the last Volyn catalogue import.
 VOE_CATALOG_IMPORTED_KEY = VOE_CACHE_PREFIX + "imported"
-# The same for the outages snapshot. Not under "voe:": the weekly catalogue import clears
-# every key with that prefix.
+# [[settlement id, name, district], …], written by every import: listing them from the 258k
+# buildings reads the whole table, up to 19 s from a cold disk.
+VOE_SETTLEMENTS_KEY = VOE_CACHE_PREFIX + "settlements"
+# Like VOE_CATALOG_IMPORTED_KEY, for the outages snapshot. Not under "voe:": the weekly catalogue
+# import clears every key with that prefix.
 VOE_OUTAGES_SNAPSHOT_KEY = "voe_outages:snapshot"
+# {"days": {ISO day: [district, …]}, "unreadable": [text, …]}: the only districts where that
+# day's schedule applies, and the notices about districts we could not read.
+VOE_DISTRICTS_KEY = "voe_outages:districts"
 # The Mac sends a snapshot every 5 minutes; one this old means it is asleep or offline.
 VOE_OUTAGES_MAX_AGE = timedelta(hours=1)
 

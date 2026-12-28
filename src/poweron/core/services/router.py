@@ -35,7 +35,7 @@ class RouterPower:
             if since is not None:
                 states.append(RouterState(label, since, subscription.powerbank_until, None))
             if not subscription.on_powerbank(now):
-                outages = await self._schedules.outages(subscription.tracked_subqueues, now)
+                outages = await self._schedules.outages(subscription, now)
                 start, end = outages[0] if outages else (None, None)
                 states.append(RouterState(label, None, start, end))
         return states

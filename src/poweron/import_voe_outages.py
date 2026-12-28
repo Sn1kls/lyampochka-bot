@@ -14,8 +14,8 @@ from datetime import UTC, datetime
 from poweron.adapters.db.repository import create_engine
 from poweron.adapters.db.voe_outages import (
     MAX_SNAPSHOT_BYTES,
-    OutageRow,
     OutagesImportRefused,
+    Snapshot,
     VoeOutages,
     parse_snapshot,
 )
@@ -27,19 +27,22 @@ def main() -> None:
     settings = Settings()  # values come from the environment
     init_sentry(settings)
     try:
-        rows, skipped = parse_snapshot(sys.stdin.buffer.read(MAX_SNAPSHOT_BYTES + 1))
+        snapshot = parse_snapshot(sys.stdin.buffer.read(MAX_SNAPSHOT_BYTES + 1))
     except OutagesImportRefused as error:
         # Logged as an error, so Sentry reports it: the export format or the site changed.
         logging.getLogger(__name__).error("import refused: %s", error)
         sys.exit(f"import refused: {error}")
-    asyncio.run(_replace(settings.database_url, rows))
-    print(f"{len(rows)} outages, {skipped} rows skipped")
+    asyncio.run(_replace(settings.database_url, snapshot))
+    print(
+        f"{len(snapshot.rows)} outages, {snapshot.skipped} rows skipped, "
+        f"district notices: {'not read' if snapshot.notices is None else len(snapshot.notices)}"
+    )
 
 
-async def _replace(database_url: str, rows: list[OutageRow]) -> None:
+async def _replace(database_url: str, snapshot: Snapshot) -> None:
     engine = create_engine(database_url)
     try:
-        await VoeOutages(engine).replace(rows, datetime.now(UTC))
+        await VoeOutages(engine).replace(snapshot.rows, datetime.now(UTC), snapshot.notices)
     finally:
         await engine.dispose()
 

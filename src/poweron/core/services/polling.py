@@ -20,6 +20,7 @@ from poweron.core.domain.providers import provider_of
 from poweron.core.domain.schedule import SUSPENDED_DAY
 from poweron.core.ports import Repository, ScheduleSource, SourceError
 from poweron.core.services.alerts import Alerts, report_source_error
+from poweron.core.services.districts import Districts
 from poweron.core.services.reminders import reminder_key
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,7 @@ class Polling:
         """`stale_after`: alert when a subqueue keeps failing that long, whatever the source."""
         self._repository = repository
         self._source = source
+        self._districts = Districts(repository)
         self._alerts = alerts
         self._stale_after = stale_after
         self._new_attempts: dict[str, datetime] = {}
@@ -229,6 +231,11 @@ class Polling:
         address_counts: Mapping[int, int],
         now: datetime,
     ) -> list[OutboxMessage]:
+        recipients = [
+            each
+            for each in recipients
+            if schedule.day not in await self._districts.spared_days(each, now)
+        ]
         transition = f"{'new' if previous is None else previous.fetched_at.isoformat()}:{digest}"
         if schedule.slots == SUSPENDED_DAY:
             # A new day of the same shutdowns cancels nothing: no push at midnight, when YASNO

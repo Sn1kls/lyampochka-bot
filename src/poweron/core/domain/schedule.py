@@ -6,8 +6,9 @@ from poweron.core.domain.models import KYIV, Interval, SlotState
 
 logger = logging.getLogger(__name__)
 
+ON_CODE = "0"
 SLOT_STATES: Mapping[str, SlotState] = {
-    "0": SlotState.ON,
+    ON_CODE: SlotState.ON,
     "1": SlotState.OFF,
     "10": SlotState.SWITCHING,
 }

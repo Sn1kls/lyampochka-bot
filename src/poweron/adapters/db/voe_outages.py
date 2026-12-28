@@ -11,12 +11,17 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, ValidationError
 from sqlalchemy import ColumnElement, delete, select
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from poweron.adapters.db.tables import catalog_cache, voe_outages
 from poweron.adapters.db.voe_catalog import stable_id
+from poweron.adapters.db.voe_districts import limited_districts
 from poweron.core.domain.models import KYIV, OutageKind, PlannedWork
-from poweron.core.domain.providers import VOE_OUTAGES_MAX_AGE, VOE_OUTAGES_SNAPSHOT_KEY
+from poweron.core.domain.providers import (
+    VOE_DISTRICTS_KEY,
+    VOE_OUTAGES_MAX_AGE,
+    VOE_OUTAGES_SNAPSHOT_KEY,
+)
 
 MAX_SNAPSHOT_BYTES = 5_000_000
 
@@ -24,6 +29,7 @@ Name = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 BuildingName = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 WallClock = Annotated[str, StringConstraints(pattern=r"^\d{4}-\d\d-\d\d \d\d:\d\d$")]
 Reason = Annotated[str, StringConstraints(max_length=256)]
+Notice = Annotated[str, StringConstraints(min_length=1, max_length=1000)]
 Row = tuple[
     Name,  # district
     Name,  # settlement
@@ -47,6 +53,7 @@ class _Snapshot(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     rows: list[Any]  # validated one by one, so one odd row does not drop the rest
+    notices: Annotated[list[Notice], Field(max_length=10)] | None = None
 
 
 @dataclass(frozen=True)
@@ -60,8 +67,15 @@ class OutageRow:
     building_names: tuple[str, ...]
 
 
-def parse_snapshot(raw: bytes) -> tuple[list[OutageRow], int]:
-    """Rows of a snapshot and how many were skipped as invalid.
+@dataclass(frozen=True)
+class Snapshot:
+    rows: list[OutageRow]
+    skipped: int  # invalid rows
+    notices: list[str] | None  # None: the schedule page was not read
+
+
+def parse_snapshot(raw: bytes) -> Snapshot:
+    """The rows of a snapshot, without the invalid ones, and the notices about districts.
 
     A file that is not a snapshot, or one where every row is invalid (the export format
     changed), is refused; an empty snapshot is fine: no outages anywhere.
@@ -69,9 +83,10 @@ def parse_snapshot(raw: bytes) -> tuple[list[OutageRow], int]:
     if len(raw) > MAX_SNAPSHOT_BYTES:
         raise OutagesImportRefused("snapshot is too large")
     try:
-        items = _Snapshot.model_validate_json(raw).rows
+        snapshot = _Snapshot.model_validate_json(raw)
     except ValidationError as error:
         raise OutagesImportRefused(f"not an outages snapshot: {error}") from error
+    items = snapshot.rows
     rows: list[OutageRow] = []
     for item in items:
         try:
@@ -80,7 +95,7 @@ def parse_snapshot(raw: bytes) -> tuple[list[OutageRow], int]:
             continue
     if items and not rows:
         raise OutagesImportRefused(f"all {len(items)} rows are invalid")
-    return rows, len(items) - len(rows)
+    return Snapshot(rows, len(items) - len(rows), snapshot.notices)
 
 
 def _row(
@@ -162,20 +177,31 @@ class VoeOutages:
                 for row in rows
             ]
 
-    async def replace(self, rows: list[OutageRow], now: datetime) -> None:
-        """Swap the whole snapshot and its time in one transaction."""
+    async def replace(
+        self, rows: list[OutageRow], now: datetime, notices: list[str] | None = None
+    ) -> None:
+        """Swap the whole snapshot and its time in one transaction, and the districts with it
+        unless `notices` is None (the schedule page was not read)."""
         async with self._engine.begin() as connection:
             await connection.execute(delete(voe_outages))
             if rows:
                 await connection.execute(voe_outages.insert(), [_values(row) for row in rows])
-            await connection.execute(
-                delete(catalog_cache).where(catalog_cache.c.key == VOE_OUTAGES_SNAPSHOT_KEY)
-            )
-            await connection.execute(
-                catalog_cache.insert().values(
-                    key=VOE_OUTAGES_SNAPSHOT_KEY, value={"rows": len(rows)}, fetched_at=now
+            await _put(connection, VOE_OUTAGES_SNAPSHOT_KEY, {"rows": len(rows)}, now)
+            if notices is None:
+                return
+            stored = await connection.scalar(
+                select(catalog_cache.c.value).where(
+                    catalog_cache.c.key == VOE_DISTRICTS_KEY,
+                    catalog_cache.c.fetched_at >= now - VOE_OUTAGES_MAX_AGE,
                 )
             )
+            value = limited_districts(notices, stored, now.astimezone(KYIV).date())
+            await _put(connection, VOE_DISTRICTS_KEY, value, now)
+
+
+async def _put(connection: AsyncConnection, key: str, value: dict[str, Any], now: datetime) -> None:
+    await connection.execute(delete(catalog_cache).where(catalog_cache.c.key == key))
+    await connection.execute(catalog_cache.insert().values(key=key, value=value, fetched_at=now))
 
 
 def _values(row: OutageRow) -> dict[str, Any]:

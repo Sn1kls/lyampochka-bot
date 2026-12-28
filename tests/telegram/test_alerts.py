@@ -26,6 +26,7 @@ class FakeBot:
         (AlertKind.NEW_USER, texts.ALERT_NEW_USER),
         (AlertKind.BACKUP_FAILED, texts.ALERT_BACKUP_FAILED),
         (AlertKind.VOE_OUTAGES_STALE, texts.ALERT_VOE_OUTAGES_STALE),
+        (AlertKind.VOE_DISTRICTS_UNREADABLE, texts.ALERT_VOE_DISTRICTS_UNREADABLE),
     ],
 )
 async def test_alert_goes_to_the_admin_chat_with_escaped_details(

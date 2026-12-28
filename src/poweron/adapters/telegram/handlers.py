@@ -61,6 +61,7 @@ from .render import (
     render_current_outage,
     render_day,
     render_feedback_header,
+    render_limits,
     render_list,
     render_next,
     render_no_schedule_for_address,
@@ -509,9 +510,11 @@ async def _next_text(
     schedules: Schedules, outages: CurrentOutages | None, subscription: Subscription
 ) -> str:
     now = _now()
-    today = await schedules.day(subscription, now.astimezone(KYIV).date())
+    today = await schedules.day(subscription, now.astimezone(KYIV).date(), now)
     suspended = [view.cherg_gpv for view in today if view.suspended]
     text = render_next(subscription, await schedules.next_event(subscription, now), now, suspended)
+    if today and (limits := render_limits(today[0], now)):  # the same for every queue
+        text = f"{limits}\n\n{text}"
     return await _with_outage(outages, subscription, now, text)
 
 
@@ -708,7 +711,7 @@ async def show_day(
     now = _now()
     day = now.astimezone(KYIV).date() + timedelta(days=callback_data.offset)
     viewed = _queue_of(subscription, callback_data.subqueue)
-    views = await schedules.day(subscription, day, viewed)
+    views = await schedules.day(subscription, day, now, viewed)
     text = render_day(subscription, views, day, now, [viewed] if viewed else None)
     if callback_data.offset == 0:
         text = await _with_outage(outages, subscription, now, text)

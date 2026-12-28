@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -41,3 +42,80 @@ def test_a_changed_layout_stops_the_export() -> None:
 
     with pytest.raises(SystemExit):
         export.outage_rows(page)
+
+
+def test_a_type_spelled_with_a_latin_letter_is_the_same_type() -> None:
+    page = (FIXTURES / "voe_outages_lutsk.html").read_text()
+    typo = page.replace("Аварійне вимкнення", "Авар\u0069йне вимкнення")  # seen on 2026-11-30
+
+    assert typo != page
+    assert export.outage_rows(typo) == export.outage_rows(page)
+
+
+NOTICE = (
+    "28.12.2026 будуть застосовуватись заходи обмеження споживання лише у Камінь-Каширському та "
+    "Ковельському районах Волинської області (для інших районів області без обмежень)."
+)
+
+
+def test_the_notice_about_districts_is_found_on_the_schedule_page() -> None:
+    page = (FIXTURES / "voe_schedule_page_districts.html").read_text()
+
+    assert export.district_notices(page) == [NOTICE]
+
+
+@pytest.mark.parametrize(
+    ("addition", "sent"),
+    [
+        ("<p>28.12.2026 з 16:00 графіки діють всюди</p>", "28.12.2026 з 16:00 графіки діють всюди"),
+        ("<p>УВАГА! З 14:00 – по всій області</p>", "УВАГА! З 14:00 – по всій області"),
+        ("<p>З 14:00 по всій Волинській області</p>", "З 14:00 по всій Волинській області"),
+        ('<p class="mb-1 text-danger"><b>З 14:00</b> для всіх</p>', "З 14:00 для всіх"),
+    ],
+)
+def test_a_notice_that_may_cancel_the_one_about_districts_is_sent_too(
+    addition: str, sent: str
+) -> None:
+    page = (FIXTURES / "voe_schedule_page_districts.html").read_text()
+
+    assert export.district_notices(page.replace("<hr>", addition, 1)) == [NOTICE, sent]
+
+
+def test_a_line_break_does_not_cut_the_notice() -> None:
+    page = (FIXTURES / "voe_schedule_page_districts.html").read_text()
+    longer = page.replace("обмежень).</strong>", "обмежень)<br>з 08:00 до 12:00.</strong>")
+
+    assert export.district_notices(longer) == [f"{NOTICE[:-1]} з 08:00 до 12:00."]
+
+
+def test_a_hidden_notice_is_not_a_notice() -> None:
+    page = (FIXTURES / "voe_schedule_page_districts.html").read_text()
+    hidden = page.replace('<p class="text-danger">', "<!--").replace(
+        "обмежень).</strong></p>", "-->"
+    )
+
+    assert hidden != page
+    assert export.district_notices(hidden) == []
+
+
+def test_another_page_is_not_a_page_without_notices() -> None:
+    with pytest.raises(ValueError):
+        export.district_notices("<html><title>Just a moment...</title></html>")
+
+
+def test_a_failed_schedule_page_does_not_stop_the_outages(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refused(url: str, user_agent: str) -> str:
+        raise OSError("403")
+
+    page = (FIXTURES / "voe_outages_lutsk.html").read_text()
+    monkeypatch.setattr(export, "get", refused)
+    monkeypatch.setattr(export, "post", lambda *_: page)
+    monkeypatch.setattr(export.time, "sleep", lambda _: None)
+
+    export.main()
+
+    snapshot = json.loads(capsys.readouterr().out)
+    assert len(snapshot["rows"]) == 9
+    assert snapshot["notices"] is None

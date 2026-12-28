@@ -22,7 +22,12 @@ def database_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-async def repository(database_url: str) -> AsyncIterator[SqlRepository]:
+async def engine(database_url: str) -> AsyncIterator[Any]:
     engine = create_engine(database_url)
-    yield SqlRepository(engine)
+    yield engine
     await engine.dispose()
+
+
+@pytest.fixture
+def repository(engine: Any) -> SqlRepository:
+    return SqlRepository(engine)
