@@ -736,6 +736,44 @@ def test_a_suspended_day_says_the_schedule_does_not_apply() -> None:
     assert "Відключень не заплановано" not in text
 
 
+def test_a_spared_day_says_so_instead_of_the_hours() -> None:
+    light = parse_slots(dict.fromkeys(fixture_slots(), "0"), DAY)
+    districts = ("Камінь-Каширський", "Ковельський")
+    view = DayView("4.1#7", DAY, light, PUBLISHED, PUBLISHED, districts, spared=True)
+
+    today = render_day(SUBSCRIPTION, [view], DAY, NOW)
+    tomorrow = render_day(SUBSCRIPTION, [view], DAY, NOW - timedelta(days=1))
+
+    assert (
+        "\n\n✅ <b>Сьогодні у твоєму районі без обмежень</b>\n"
+        "Графік лише для районів: Камінь-Каширський, Ковельський.\n\n"
+    ) in today
+    assert "є світло" not in today
+    assert "✅ <b>Завтра у твоєму районі без обмежень</b>" in tomorrow
+
+
+def test_the_districts_are_named_once_for_several_queues() -> None:
+    both = replace(SUBSCRIPTION, subqueues=("2.2", "4.1"), tracked_subqueues=("2.2", "4.1"))
+    hours = parse_slots(fixture_slots(), DAY)
+    for spared in (True, False):
+        views = [
+            DayView(queue, DAY, hours, PUBLISHED, PUBLISHED, ("Ковельський",), spared=spared)
+            for queue in both.subqueues
+        ]
+
+        assert render_day(both, views, DAY, NOW).count("Ковельський") == 1
+
+
+def test_a_day_limited_to_districts_we_cannot_match_shows_both() -> None:
+    hours = parse_slots(fixture_slots(), DAY)
+    view = DayView("4.1#7", DAY, hours, PUBLISHED, PUBLISHED, ("Ковельський",))
+
+    text = render_day(SUBSCRIPTION, [view], DAY, NOW)
+
+    assert "немає світла" in text
+    assert "ℹ️ Сьогодні графік лише для районів: Ковельський. В інших – без обмежень." in text
+
+
 def test_next_change_during_emergency_shutdowns() -> None:
     both = replace(SUBSCRIPTION, subqueues=("2.2", "4.1"), tracked_subqueues=("2.2", "4.1"))
     event = NextEvent(False, NOW + timedelta(hours=1), NOW + timedelta(hours=1))

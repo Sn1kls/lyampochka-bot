@@ -36,6 +36,7 @@ from poweron.adapters.telegram.middleware import alert
 from poweron.adapters.telegram.render import queue_name
 from poweron.core.domain.diff import data_hash
 from poweron.core.domain.models import (
+    KYIV,
     AlertKind,
     Building,
     City,
@@ -45,7 +46,17 @@ from poweron.core.domain.models import (
     Street,
     Subscription,
 )
-from poweron.core.domain.providers import DNIPRO, HOE, KEM, LOE, TOE, VOE
+from poweron.core.domain.providers import (
+    DNIPRO,
+    HOE,
+    KEM,
+    LOE,
+    TOE,
+    VOE,
+    VOE_DISTRICTS_KEY,
+    VOE_SETTLEMENTS_KEY,
+)
+from poweron.core.domain.schedule import day_slots
 from poweron.core.services.alerts import Alerts
 from poweron.core.services.catalog import Catalog
 from poweron.core.services.current_outages import CurrentOutages
@@ -748,6 +759,30 @@ async def test_next_for_an_address_chosen_from_several_offers_the_outages_page(c
 
     edits = [call for call in chat.session.calls if isinstance(call, EditMessageText)]
     assert edits[-1].reply_markup == keyboards.outages_keyboard("toe")
+
+
+async def test_next_says_that_the_schedule_does_not_apply_in_the_district(
+    chat: Chat, repository: SqlRepository
+) -> None:
+    now = datetime.now(UTC)
+    today = now.astimezone(KYIV).date()
+    await chat.say("/start")
+    city, street, building = City(5, "Ківерці", None), Street(6, "Садова"), Building(7, "1", None)
+    await chat.subscriptions.add(1, "Дім", city, street, building, ["voe:2.1"], ["voe:2.1"], now)
+    slots = day_slots("1" * 48)
+    version = ScheduleVersion("voe:2.1", today, now, "hash", slots, now)
+    await repository.save_version(version, [])
+    await repository.store_catalog(VOE_SETTLEMENTS_KEY, [[5, "Ківерці", "Луцький"]], now)
+    days = {today.isoformat(): ["Ковельський"]}
+    await repository.store_catalog(VOE_DISTRICTS_KEY, {"days": days, "unreadable": []}, now)
+
+    await chat.say("/next")
+
+    assert chat.sent_texts()[-1] == (
+        "✅ <b>Сьогодні у твоєму районі без обмежень</b>\n"
+        "Графік лише для районів: Ковельський.\n\n"
+        "<b>Дім</b>: найближчим часом змін не заплановано."
+    )
 
 
 class FakeOutageSource:

@@ -1,7 +1,7 @@
 import logging
 import math
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from poweron.core.domain.models import MessageKind, NextEvent, OutboxMessage, Subscription
 from poweron.core.ports import Repository
@@ -38,23 +38,27 @@ class Reminders:
 
     async def tick(self, now: datetime) -> None:
         """Remind once per event, from `earliest - setting` until the event starts."""
-        events_by_queue: dict[tuple[str, bool], list[NextEvent]] = {}
+        events_by_queue: dict[tuple[str, frozenset[date], bool], list[NextEvent]] = {}
 
-        async def events(cherg_gpv: str, *, exact: bool) -> list[NextEvent]:
-            if (cherg_gpv, exact) not in events_by_queue:
-                events_by_queue[cherg_gpv, exact] = await self._schedules.queue_events(
-                    cherg_gpv, now, exact=exact
+        async def events(
+            cherg_gpv: str, spared_days: frozenset[date], *, exact: bool
+        ) -> list[NextEvent]:
+            key = (cherg_gpv, spared_days, exact)
+            if key not in events_by_queue:
+                events_by_queue[key] = await self._schedules.queue_events(
+                    cherg_gpv, now, spared_days, exact=exact
                 )
-            return events_by_queue[cherg_gpv, exact]
+            return events_by_queue[key]
 
         messages = []
         subscriptions = await self._repository.all_subscriptions()
         address_counts = Counter(subscription.user_id for subscription in subscriptions)
         for subscription in subscriptions:
             try:
+                spared_days = await self._schedules.spared_days(subscription, now)
                 for cherg_gpv in subscription.tracked_subqueues:
-                    possible = await events(cherg_gpv, exact=False)
-                    outages = await events(cherg_gpv, exact=subscription.remind_exact)
+                    possible = await events(cherg_gpv, spared_days, exact=False)
+                    outages = await events(cherg_gpv, spared_days, exact=subscription.remind_exact)
                     messages += _due_messages(
                         subscription,
                         cherg_gpv,
@@ -66,7 +70,7 @@ class Reminders:
                 if subscription.watch_router:
                     messages += _router_messages(
                         subscription,
-                        await self._schedules.outages(subscription.tracked_subqueues, now),
+                        await self._schedules.outages(subscription, now),
                         now,
                         address_counts[subscription.user_id],
                     )

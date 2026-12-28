@@ -1,15 +1,14 @@
 import json
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
-from poweron.adapters.db.repository import create_engine
 from poweron.adapters.db.voe_catalog import CatalogRow, VoeCatalog, stable_id
 from poweron.adapters.db.voe_outages import (
     OutageRow,
     OutagesImportRefused,
+    Snapshot,
     VoeOutages,
     parse_snapshot,
 )
@@ -46,16 +45,9 @@ def snapshot(*rows: list[Any]) -> bytes:
 
 
 def parsed(*rows: list[Any]) -> list[OutageRow]:
-    found, skipped = parse_snapshot(snapshot(*rows))
-    assert skipped == 0
-    return found
-
-
-@pytest.fixture
-async def engine(database_url: str) -> AsyncIterator[Any]:
-    engine = create_engine(database_url)
-    yield engine
-    await engine.dispose()
+    found = parse_snapshot(snapshot(*rows))
+    assert found.skipped == 0
+    return found.rows
 
 
 def outages(engine: Any, now: datetime = NOW) -> VoeOutages:
@@ -124,14 +116,14 @@ async def test_the_weekly_catalogue_import_keeps_the_snapshot(engine: Any) -> No
 def test_an_odd_row_is_skipped_and_the_rest_kept() -> None:
     too_long = [*EMERGENCY[:7], "п" * 300]
 
-    found, skipped = parse_snapshot(snapshot(too_long, PLANNED))
+    found = parse_snapshot(snapshot(too_long, PLANNED))
 
-    assert [row.building_names for row in found] == [("3",)]
-    assert skipped == 1
+    assert [row.building_names for row in found.rows] == [("3",)]
+    assert found.skipped == 1
 
 
 def test_an_empty_snapshot_is_no_outages() -> None:
-    assert parse_snapshot(snapshot()) == ([], 0)
+    assert parse_snapshot(snapshot()) == Snapshot([], 0, None)
 
 
 @pytest.mark.parametrize(

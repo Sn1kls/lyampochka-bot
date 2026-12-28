@@ -21,6 +21,7 @@ from poweron.core.domain.providers import (
     VOE,
     VOE_CACHE_PREFIX,
     VOE_CATALOG_IMPORTED_KEY,
+    VOE_SETTLEMENTS_KEY,
     scoped_subqueue,
 )
 
@@ -30,9 +31,6 @@ MAX_EXPORT_BYTES = 200_000_000
 MAX_LINE_BYTES = 4096
 MIN_KEPT_SHARE = 0.8
 IMPORT_CHUNK = 5000
-# The settlement list, written by every import: listing it from the 258k buildings reads the
-# whole table, up to 19 s from a cold disk. Apart from Catalog's "voe:cities", which expires.
-SETTLEMENTS_KEY = VOE_CACHE_PREFIX + "settlements"
 
 
 class CatalogImportRefused(Exception):
@@ -115,7 +113,7 @@ class VoeCatalog:
     async def cities(self) -> list[City]:
         async with self._engine.connect() as connection:
             rows = await connection.scalar(
-                select(catalog_cache.c.value).where(catalog_cache.c.key == SETTLEMENTS_KEY)
+                select(catalog_cache.c.value).where(catalog_cache.c.key == VOE_SETTLEMENTS_KEY)
             )
             if rows is None:  # imported before the list was stored
                 query = select(
@@ -205,7 +203,7 @@ class VoeCatalog:
                         "fetched_at": now,
                     },
                     {
-                        "key": SETTLEMENTS_KEY,
+                        "key": VOE_SETTLEMENTS_KEY,
                         "value": [
                             [stable_id(district, settlement), settlement, district]
                             for settlement, district in settlements

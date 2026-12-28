@@ -44,11 +44,10 @@ def finding(**overrides):
     return base
 
 
-def report(findings, verdict="request_changes"):
+def report(findings, incomplete=False):
     return {
-        "verdict": verdict,
+        "incomplete": incomplete,
         "summary_markdown": "Adds a deal search view.",
-        "counts": {"CRITICAL": 1, "WARNING": 0, "SUGGESTION": 0},
         "checks": [{"name": "secret-scan", "status": "ok", "detail": ""}],
         "findings": findings,
     }
@@ -261,10 +260,12 @@ def test_nothing_is_resolved_after_a_failed_review():
     gh = FakeGitHub(threads=[thread("aaaaaaaaaaaa", "fixed")])
 
     post_ai_review.publish(
-        gh, 7, {**report([]), "incomplete": True}, head_sha="a" * 40, model="m", run_url="u"
+        gh, 7, report([], incomplete=True), head_sha="a" * 40, model="m", run_url="u"
     )
 
     assert gh.resolved == []
+    assert "Review incomplete" in gh.calls[-1][2]["body"]
+    assert "Looks good" not in gh.calls[-1][2]["body"]
 
 
 def test_publish_posts_one_comment_review_and_a_new_summary():
@@ -289,12 +290,46 @@ def test_publish_edits_the_existing_summary_and_skips_an_empty_review():
     }
     gh = FakeGitHub(issue_comments=[existing])
 
-    post_ai_review.publish(
-        gh, 7, report([], verdict="approve"), head_sha="a" * 40, model="m", run_url="u"
-    )
+    post_ai_review.publish(gh, 7, report([]), head_sha="a" * 40, model="m", run_url="u")
 
     assert [call[:2] for call in gh.calls] == [("PATCH", "/issues/comments/55")]
     assert "Looks good" in gh.calls[0][2]["body"]
+
+
+@pytest.mark.parametrize(
+    ("severities", "verdict", "counts"),
+    [
+        (
+            ["WARNING", "CRITICAL", "WARNING"],
+            "Would request changes",
+            "1 critical · 🟡 2 warning · 🔵 0 suggestion",
+        ),
+        (["SUGGESTION"], "Comments", "0 critical · 🟡 0 warning · 🔵 1 suggestion"),
+        ([], "Looks good", "0 critical · 🟡 0 warning · 🔵 0 suggestion"),
+    ],
+)
+def test_the_verdict_and_counts_come_from_the_findings(severities, verdict, counts):
+    gh = FakeGitHub()
+    findings = [
+        finding(severity=severity, title=f"finding {number}")
+        for number, severity in enumerate(severities)
+    ]
+    claimed = {"verdict": "approve", "counts": {"CRITICAL": 9, "WARNING": 9, "SUGGESTION": 9}}
+
+    post_ai_review.publish(
+        gh, 7, {**report(findings), **claimed}, head_sha="a" * 40, model="m", run_url="u"
+    )
+
+    body = gh.calls[-1][2]["body"]
+    assert verdict in body
+    assert counts in body
+
+
+def test_the_schema_leaves_the_verdict_and_counts_to_the_publisher():
+    schema = json.loads((SCRIPT.parents[1] / "ai-review" / "report.schema.json").read_text())
+
+    assert set(schema["properties"]) == set(schema["required"])
+    assert set(schema["properties"]) == {"incomplete", "summary_markdown", "checks", "findings"}
 
 
 def test_rejected_review_still_publishes_the_summary():

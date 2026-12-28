@@ -72,7 +72,8 @@ Status: **built** (2026-11-08, branch `feature/volyn-oblast`).
 ## Outages snapshot (every 5 min)
 
 - `scripts/export_volyn_outages.py` (stdlib, reuses the table parser and building names of the queue export): one request per vowel, 1.5 s apart, ~18 s, ~90 KB of JSON.
-  - Keeps «Аварійне вимкнення» and «Планове вимкнення»; «Застосування ГПВ/ГАВ» is the schedule the bot shows anyway. An unknown type is skipped with a warning.
+  - Keeps «Аварійне вимкнення» and «Планове вимкнення»; «Застосування ГПВ/ГАВ» is the schedule the bot shows anyway. An unknown type is skipped with a warning. The type is read with Latin lookalikes replaced: on 2026-11-30 the site wrote «Аварiйне вимкнення» with a Latin «i», and 1326 rows over 8 runs were lost.
+  - «Оперативне перемиканя» (the site's spelling) is still skipped: up to 2501 rows at once on 2026-12-28. Whether to show it is open.
   - A page that is neither a table nor «вимкнень не знайдено» stops the export, so a changed layout never looks like a quiet oblast.
   - A row whose buildings are only `<>` is dropped: `<>` is the site's placeholder, and an empty list would mean "the whole street".
   - A row without both start and expected end is skipped with a warning; the reason is cut to 256 characters.
@@ -81,6 +82,18 @@ Status: **built** (2026-11-08, branch `feature/volyn-oblast`).
 - Import (`adapters/db/voe_outages.py`): each row is validated with pydantic; an invalid row is skipped and counted, while a file that is not a snapshot or has only invalid rows is refused and logged as an error; Kyiv wall clock becomes UTC, names become the `voe_buildings` crc32 ids, and the `voe_outages` table and its time (`voe_outages:snapshot` in `catalog_cache`, outside the `voe:` prefix the weekly import clears) are swapped in one transaction.
 - `VoeOutages` serves both `emergency_outages` and `planned_works` from the snapshot and returns nothing once it is older than an hour.
 - Checked on 2026-11-26: the 100 Ківерці streets on the outages page all match the catalogue names; a live export had 321 rows (17 emergency, 304 planned).
+
+## Districts the schedule is limited to (2026-12-28)
+
+- The oblenergo may apply a day's schedule only in some districts. The image is the same for everyone and does not say so; the only source is a line on `hrafik-vidkliuchen/` (`<p class="text-danger">`, fixture `voe_schedule_page_districts.html`):
+
+  > 28.12.2026 будуть застосовуватись заходи обмеження споживання лише у Камінь-Каширському та Ковельському районах Волинської області (для інших районів області без обмежень).
+
+- Checked at 18:25 that day, while 1.1–3.2 were off by the image: «Застосування ГПВ» listed 6216 of 17 818 buildings of queue 2.1, all in those two districts; 0 of 5311 in Луцький, 0 of 1998 in Володимирський. On 2026-11-26 Луцьк did have such rows, so the district is not simply missing from the list.
+- The page is behind the same Cloudflare challenge, so the Mac reads it with the outages (one more GET per run) and sends as `notices` the lines that mention a «район», plus those that may cancel such a line: red ones (`text-danger`), «по всій області», and ones about limits that start with a date; `null` when the page could not be read.
+- Parsing is on the server (`adapters/db/voe_districts.py`), so a new wording needs only a deploy. Only this one wording has been seen, so every word must be a known one. Anything else (hours, «крім», «знято», a town, an unknown district) is not guessed: the schedule stays for everyone, even if another notice on the page is clear, and the admin gets the text.
+- The page may already show tomorrow's notice, so notices about days ahead keep today's districts; a page with no notice about districts lifts them.
+- The catalogue spells «Володимирcький» with a Latin «c», and its ids are derived from that spelling, so names are compared normalised and never corrected.
 
 ## Current outages (`chomu-nemaie-elektropostachannia/`), 2026-11-24
 

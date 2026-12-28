@@ -1,20 +1,10 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["verdict", "summary_markdown", "counts", "checks", "findings"],
+  "required": ["incomplete", "summary_markdown", "checks", "findings"],
   "properties": {
-    "verdict": {"type": "string", "enum": ["request_changes", "comment", "approve"]},
+    "incomplete": {"type": "boolean"},
     "summary_markdown": {"type": "string"},
-    "counts": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["CRITICAL", "WARNING", "SUGGESTION"],
-      "properties": {
-        "CRITICAL": {"type": "integer", "minimum": 0},
-        "WARNING": {"type": "integer", "minimum": 0},
-        "SUGGESTION": {"type": "integer", "minimum": 0}
-      }
-    },
     "checks": {
       "type": "array",
       "items": {
