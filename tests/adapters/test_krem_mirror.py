@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator
 from copy import deepcopy
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -9,6 +9,7 @@ import respx
 
 from poweron.adapters.krem_mirror.client import ACTIONS_URL, RUNS_URL, URL, KremMirrorClient
 from poweron.core.domain.models import KYIV, Address
+from poweron.core.domain.schedule import SUSPENDED_DAY
 from poweron.core.ports import ApiSchemaError, SourceUnavailable
 from tests.conftest import load_fixture
 from tests.fakes import FakeClock, blocks
@@ -66,6 +67,101 @@ async def test_half_hours_and_possible_outages(client: KremMirrorClient) -> None
         *("10", "0"),
         *("0", "10"),
     ]
+
+
+TOMORROW = "1797544800"  # 2026-12-18 00:00 in Kyiv
+
+
+def with_tomorrow(groups: Any) -> dict[str, Any]:
+    data = deepcopy(MIRROR)
+    data["fact"]["data"][TOMORROW] = groups
+    return data
+
+
+def from_backup(emergency: bool | None) -> dict[str, Any]:
+    """While DTEK's site does not answer, the mirror fills the file from a backup source."""
+    data = with_tomorrow(MIRROR["fact"]["data"][TODAY])
+    data["fact"]["update"] = None
+    return data | {"meta": {"fallback": True, "emergency": emergency}}
+
+
+@respx.mock
+@pytest.mark.parametrize("emergency", [False, None])
+async def test_a_backup_schedule_is_dated_by_the_mirror(
+    client: KremMirrorClient, emergency: bool | None
+) -> None:
+    """`None`: the mirror is not sure, or only a part of the oblast is cut off."""
+    respx.get(URL).respond(json=from_backup(emergency))
+
+    today, _ = await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    assert today.created_at == datetime(2026, 12, 17, 14, 1, 36, 941000, tzinfo=KYIV)
+    assert blocks("".join(today.slots.values()))[0] == ("00:00", "04:00")
+
+
+@respx.mock
+async def test_emergency_shutdowns_suspend_every_day_of_the_file(client: KremMirrorClient) -> None:
+    respx.get(URL).respond(json=from_backup(emergency=True))
+
+    schedules = await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    assert [schedule.slots for schedule in schedules] == [SUSPENDED_DAY, SUSPENDED_DAY]
+
+
+def from_dtek(update: str) -> dict[str, Any]:
+    return MIRROR | {"fact": MIRROR["fact"] | {"update": update}}
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "later",
+    [from_backup(emergency=None), from_backup(emergency=False), MIRROR],
+    ids=["not sure", "news not read", "DTEK's site"],
+)
+async def test_shutdowns_last_an_hour_after_the_mirror_last_reported_them(
+    clock: FakeClock, later: dict[str, Any]
+) -> None:
+    """Otherwise a mirror switching between its sources would push «Графік знову діє» each time."""
+    started = clock.monotonic()
+
+    def now() -> datetime:
+        return NOW + timedelta(seconds=clock.monotonic() - started)
+
+    client = KremMirrorClient(now=now, monotonic=clock.monotonic, sleep=clock.sleep)
+    route = respx.get(URL).respond(json=from_backup(emergency=True))
+    await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    suspended = []
+    for minutes in (55, 10):
+        await clock.sleep(minutes * 60)
+        route.respond(json=later | {"lastUpdated": now().isoformat()})
+        [today, *_] = await client.fetch_schedules(ADDRESS, "krem:1.1")
+        suspended.append(today.slots == SUSPENDED_DAY)
+    await client.aclose()
+
+    assert suspended == [True, False]
+
+
+@respx.mock
+async def test_the_hour_of_shutdowns_is_real_time_when_the_clocks_change(clock: FakeClock) -> None:
+    before = datetime(2027, 3, 28, 0, 55, tzinfo=UTC).astimezone(KYIV)  # 5 minutes to 04:00
+    after = datetime(2027, 3, 28, 1, 5, tzinfo=UTC).astimezone(KYIV)
+    midnight = str(int(datetime(2027, 3, 28, tzinfo=KYIV).timestamp()))
+    moment = before
+    client = KremMirrorClient(now=lambda: moment, monotonic=clock.monotonic, sleep=clock.sleep)
+    file = from_backup(emergency=True)
+    file["fact"]["data"] = {midnight: MIRROR["fact"]["data"][TODAY]}
+    file["lastUpdated"] = before.isoformat()
+    route = respx.get(URL).respond(json=file)
+    await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    moment = after
+    await clock.sleep(600)
+    route.respond(json=file | {"meta": {}})
+    [today] = await client.fetch_schedules(ADDRESS, "krem:1.1")
+    await client.aclose()
+
+    assert today.slots == SUSPENDED_DAY
 
 
 OLD_FILE = MIRROR | {"lastUpdated": (NOW - timedelta(hours=9)).isoformat()}
@@ -271,15 +367,6 @@ async def test_a_group_gone_from_a_published_day_is_a_schema_error(
 
     with pytest.raises(ApiSchemaError, match="GPV1.1"):
         await client.fetch_schedules(ADDRESS, "krem:1.1")
-
-
-TOMORROW = "1797544800"  # 2026-12-18 00:00 in Kyiv
-
-
-def with_tomorrow(groups: Any) -> dict[str, Any]:
-    data = deepcopy(MIRROR)
-    data["fact"]["data"][TOMORROW] = groups
-    return data
 
 
 @respx.mock
