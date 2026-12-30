@@ -69,9 +69,18 @@ async def test_half_hours_and_possible_outages(client: KremMirrorClient) -> None
     ]
 
 
+TOMORROW = "1797544800"  # 2026-12-18 00:00 in Kyiv
+
+
+def with_tomorrow(groups: Any) -> dict[str, Any]:
+    data = deepcopy(MIRROR)
+    data["fact"]["data"][TOMORROW] = groups
+    return data
+
+
 def from_backup(emergency: bool | None) -> dict[str, Any]:
     """While DTEK's site does not answer, the mirror fills the file from a backup source."""
-    data = with_tomorrow(deepcopy(MIRROR["fact"]["data"][TODAY]))
+    data = with_tomorrow(MIRROR["fact"]["data"][TODAY])
     data["fact"]["update"] = None
     return data | {"meta": {"fallback": True, "emergency": emergency}}
 
@@ -97,6 +106,39 @@ async def test_emergency_shutdowns_suspend_every_day_of_the_file(client: KremMir
     schedules = await client.fetch_schedules(ADDRESS, "krem:1.1")
 
     assert [schedule.slots for schedule in schedules] == [SUSPENDED_DAY, SUSPENDED_DAY]
+
+
+def from_dtek(update: str) -> dict[str, Any]:
+    return MIRROR | {"fact": MIRROR["fact"] | {"update": update}}
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("later", "suspended"),
+    [
+        (from_backup(emergency=None), True),
+        (from_dtek("17.12.2026 10:37"), True),  # the cancelled schedule: DTEK's file has no flag
+        (from_dtek("17.12.2026 14:04"), False),
+        (from_backup(emergency=False), False),
+    ],
+    ids=["not sure", "old schedule", "new schedule", "over"],
+)
+async def test_shutdowns_last_until_a_clear_end(
+    client: KremMirrorClient, clock: FakeClock, later: dict[str, Any], suspended: bool
+) -> None:
+    """Otherwise a mirror switching between its sources would push «Графік знову діє» each time."""
+    respx.get(URL).mock(
+        side_effect=[
+            httpx.Response(200, json=from_backup(emergency=True)),
+            httpx.Response(200, json=later),
+        ]
+    )
+
+    await client.fetch_schedules(ADDRESS, "krem:1.1")
+    await clock.sleep(300)
+    today = (await client.fetch_schedules(ADDRESS, "krem:1.1"))[0]
+
+    assert (today.slots == SUSPENDED_DAY) is suspended
 
 
 OLD_FILE = MIRROR | {"lastUpdated": (NOW - timedelta(hours=9)).isoformat()}
@@ -302,15 +344,6 @@ async def test_a_group_gone_from_a_published_day_is_a_schema_error(
 
     with pytest.raises(ApiSchemaError, match="GPV1.1"):
         await client.fetch_schedules(ADDRESS, "krem:1.1")
-
-
-TOMORROW = "1797544800"  # 2026-12-18 00:00 in Kyiv
-
-
-def with_tomorrow(groups: Any) -> dict[str, Any]:
-    data = deepcopy(MIRROR)
-    data["fact"]["data"][TOMORROW] = groups
-    return data
 
 
 @respx.mock

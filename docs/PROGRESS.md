@@ -612,6 +612,7 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 ## 2026-12-30: Kyiv oblast: the mirror's backup schedule
 
 - An admin alert at the morning poll: `krem mirror: 1 format errors: fact.update: Input should be a valid string`. Since 06:55 UTC the mirror fills the file from a backup source when DTEK's site does not answer; such a schedule has no update time. The bot rejected it and kept showing the stored schedule, while the file said «Екстрені відключення. Плановий графік не діє».
-- Done: a backup schedule is read and dated by the mirror's own time. Its emergency flag suspends the day the way YASNO's status does: one push, no reminders, a push when the schedule is back (`docs/kyiv-notes.md`).
-- Decision: when the mirror is not sure («Графік може не діяти») the schedule stays, as it does for shutdowns in a part of the oblast.
-- Known limits: a schedule read from DTEK's site has no such flag, so «Графік знову діє» may come before the shutdowns end, if the site answers again during them.
+- Done: a backup schedule is read and dated by the mirror's own time. Its emergency flag suspends the day the way YASNO's status does: a push, no reminders, a push when the schedule is back (`docs/kyiv-notes.md`).
+- The shutdowns last until the mirror says they are over or DTEK publishes a newer schedule; the review showed that a mirror switching between its two sources would otherwise push «Графік знову діє» again and again.
+- Decision: when the mirror is not sure («Графік може не діяти») and there were no shutdowns before, the schedule stays, as it does for shutdowns in a part of the oblast.
+- Known limits: a schedule read from DTEK's site has no such flag, so «Графік знову діє» may come early if DTEK publishes a new schedule during the shutdowns.

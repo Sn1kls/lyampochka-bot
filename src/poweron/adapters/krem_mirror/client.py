@@ -71,7 +71,12 @@ class _Mirror(BaseModel):
     def published_at(self) -> datetime:
         if self.fact.update is None:
             return self.lastUpdated.astimezone(KYIV)
-        return _published_at(self.fact.update)
+        try:
+            return datetime.strptime(self.fact.update, "%d.%m.%Y %H:%M").replace(tzinfo=KYIV)
+        except ValueError:
+            raise ApiSchemaError(
+                f"krem mirror: unexpected update time {self.fact.update!r}"
+            ) from None
 
 
 class _Run(BaseModel):
@@ -137,6 +142,8 @@ class KremMirrorClient:
         self._cache_lock = asyncio.Lock()
         self._current: tuple[float, _Mirror | SourceError] | None = None
         self._newest: _Mirror | None = None
+        # ponytail: in memory, so after a restart an unsure mirror brings the schedule back.
+        self._shutdowns_since: datetime | None = None
         self._good_run_at: datetime | None = None
         self._bad_runs: set[int] = set()  # asked about once: GitHub allows 60 calls an hour
 
@@ -155,7 +162,7 @@ class KremMirrorClient:
             try:
                 slots = (
                     SUSPENDED_DAY
-                    if mirror.meta.emergency
+                    if self._shutdowns_since
                     else day_slots(_codes(f"GPV{plain_subqueue(cherg_gpv)}", day, groups))
                 )
             except ApiSchemaError as error:
@@ -207,7 +214,19 @@ class KremMirrorClient:
                 f"krem mirror: not updated since {mirror.lastUpdated}, "
                 f"last good run known: {self._good_run_at}"
             )
+        self._note_shutdowns(mirror)
         return mirror
+
+    def _note_shutdowns(self, mirror: _Mirror) -> None:
+        """They last until the mirror says they are over or DTEK publishes a newer schedule."""
+        if mirror.meta.emergency:
+            self._shutdowns_since = self._shutdowns_since or mirror.lastUpdated
+        elif mirror.meta.emergency is False or (
+            self._shutdowns_since
+            and mirror.fact.update is not None
+            and mirror.published_at() > self._shutdowns_since
+        ):
+            self._shutdowns_since = None
 
     def _recent(self, moment: datetime | None) -> bool:
         return moment is not None and self._now() - moment <= MAX_AGE
@@ -239,13 +258,6 @@ class KremMirrorClient:
             return answer.model_validate(response.json())
         except ValidationError as error:
             raise ApiSchemaError.from_validation("krem mirror runs", error) from None
-
-
-def _published_at(update: str) -> datetime:
-    try:
-        return datetime.strptime(update, "%d.%m.%Y %H:%M").replace(tzinfo=KYIV)
-    except ValueError:
-        raise ApiSchemaError(f"krem mirror: unexpected update time {update!r}") from None
 
 
 def _codes(group: str, day: date, groups: dict[str, dict[str, str]]) -> list[str]:
