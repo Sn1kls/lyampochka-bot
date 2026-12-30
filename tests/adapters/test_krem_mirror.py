@@ -1,6 +1,6 @@
 from collections.abc import AsyncIterator
 from copy import deepcopy
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -140,6 +140,28 @@ async def test_shutdowns_last_an_hour_after_the_mirror_last_reported_them(
     await client.aclose()
 
     assert suspended == [True, False]
+
+
+@respx.mock
+async def test_the_hour_of_shutdowns_is_real_time_when_the_clocks_change(clock: FakeClock) -> None:
+    before = datetime(2027, 3, 28, 0, 55, tzinfo=UTC).astimezone(KYIV)  # 5 minutes to 04:00
+    after = datetime(2027, 3, 28, 1, 5, tzinfo=UTC).astimezone(KYIV)
+    midnight = str(int(datetime(2027, 3, 28, tzinfo=KYIV).timestamp()))
+    moment = before
+    client = KremMirrorClient(now=lambda: moment, monotonic=clock.monotonic, sleep=clock.sleep)
+    file = from_backup(emergency=True)
+    file["fact"]["data"] = {midnight: MIRROR["fact"]["data"][TODAY]}
+    file["lastUpdated"] = before.isoformat()
+    route = respx.get(URL).respond(json=file)
+    await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    moment = after
+    await clock.sleep(600)
+    route.respond(json=file | {"meta": {}})
+    [today] = await client.fetch_schedules(ADDRESS, "krem:1.1")
+    await client.aclose()
+
+    assert today.slots == SUSPENDED_DAY
 
 
 OLD_FILE = MIRROR | {"lastUpdated": (NOW - timedelta(hours=9)).isoformat()}

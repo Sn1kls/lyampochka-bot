@@ -216,7 +216,8 @@ class KremMirrorClient:
                 f"last good run known: {self._good_run_at}"
             )
         if mirror.meta.emergency:
-            self._shutdowns_seen_at = self._now()
+            # UTC: Python subtracts two Kyiv times by the wall clock, wrong when clocks change.
+            self._shutdowns_seen_at = self._now().astimezone(UTC)
         return mirror
 
     def _recent(self, moment: datetime | None) -> bool:
