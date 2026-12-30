@@ -58,4 +58,4 @@ Known limits:
 - The job and step names are the mirror's: renamed, they look like a down source. A run where the mirror reads the oblast but refuses to publish it (`plan-render.js` only warns) passes for a good one until midnight.
 - Anonymous GitHub API calls are limited to 60 an hour per IP: about 2 an hour are used normally. While the mirror fails, each poll costs one call and each new run one more; a run is asked about once.
 - Emergency shutdowns have a flag only in a backup schedule (above). In a schedule read from DTEK they are free text (`attention`, e.g. «В частині Бучанського району застосовуються екстрені відключення»), which the bot does not show. So if the mirror reads DTEK's site for over an hour during the shutdowns, or the bot restarts while the flag is gone, the bot says that the schedule applies again. After the real end it says so up to an hour late.
-- The flag is the mirror's reading of the headlines of news posts from the last 24 hours, not DTEK's own status.
+- The flag is the mirror's reading of the headlines of news posts from the last 24 hours, not DTEK's own status, so the admin gets `SCHEDULE_SUSPENDED` once a day to check it.

@@ -92,7 +92,6 @@ async def run(role: str, settings: Settings) -> None:
     voe_catalog = VoeCatalog(engine)
     loe_client = LoeClient()
     hoe_client = HoeClient()
-    krem_client = KremMirrorClient()
     outage_sources: dict[str, CurrentOutageSource] = {
         TOE: toe_client,
         VOE: VoeOutages(engine),
@@ -112,6 +111,7 @@ async def run(role: str, settings: Settings) -> None:
 
     yasno_client = YasnoClient(on_suspended=report_suspended)
     kyiv_client = YasnoClient(KYIV_REGION, on_suspended=report_suspended, http=yasno_client.http)
+    krem_client = KremMirrorClient(on_suspended=report_suspended)
     heartbeat = (
         None
         if settings.healthcheck_url is None

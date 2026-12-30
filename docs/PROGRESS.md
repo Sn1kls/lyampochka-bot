@@ -616,3 +616,8 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - The shutdowns last an hour after the mirror last reported them: the review showed that its flag also disappears when it switches between its two sources or cannot read the news, which would push «Графік знову діє» again and again.
 - Decision: when the mirror is not sure («Графік може не діяти») and there were no shutdowns before, the schedule stays, as it does for shutdowns in a part of the oblast.
 - Known limits: a schedule read from DTEK's site has no such flag, so «Графік знову діє» may come early if the mirror reads the site for over an hour during the shutdowns; after the real end it comes up to an hour late. Not known: whether the backup's hours match DTEK's; if not, switching between them pushes updates.
+
+## 2026-12-30: Kyiv oblast: the admin hears of emergency shutdowns
+
+- Done: the admin gets the same «екстрені відключення» alert for Kyiv oblast as for YASNO's regions, once a day (again after a restart). The text no longer names YASNO.
+- Why: the mirror reads the shutdowns from news headlines and may be wrong, while users get a push and lose their reminders for the day.
