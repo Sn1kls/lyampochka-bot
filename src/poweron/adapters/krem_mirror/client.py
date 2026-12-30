@@ -11,7 +11,7 @@ from pydantic import AwareDatetime, BaseModel, ValidationError, field_validator
 
 from poweron.adapters.paced_http import PacedHttp
 from poweron.core.domain.models import KYIV, Address, DaySchedule
-from poweron.core.domain.providers import plain_subqueue
+from poweron.core.domain.providers import KREM, plain_subqueue
 from poweron.core.domain.schedule import SUSPENDED_DAY, day_slots
 from poweron.core.ports import ApiSchemaError, SourceError, SourceUnavailable
 
@@ -128,7 +128,9 @@ class KremMirrorClient:
         now: Callable[[], datetime] = lambda: datetime.now(KYIV),
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        on_suspended: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
+        """`on_suspended` hears of emergency shutdowns once a day (the admin)."""
         self._http = PacedHttp(
             httpx.AsyncClient(
                 headers={"User-Agent": f"poweron-bot/{version('poweron')} (personal use)"},
@@ -145,6 +147,8 @@ class KremMirrorClient:
         # The flag may be gone for a run (the mirror switches between its sources, its news page
         # fails), so shutdowns last an hour after it. ponytail: in memory, lost on a restart.
         self._shutdowns_seen_at: datetime | None = None
+        self._on_suspended = on_suspended
+        self._reported_on: date | None = None
         self._good_run_at: datetime | None = None
         self._bad_runs: set[int] = set()  # asked about once: GitHub allows 60 calls an hour
 
@@ -218,7 +222,15 @@ class KremMirrorClient:
         if mirror.meta.emergency:
             # UTC: Python subtracts two Kyiv times by the wall clock, wrong when clocks change.
             self._shutdowns_seen_at = self._now().astimezone(UTC)
+            await self._report_suspended()
         return mirror
+
+    async def _report_suspended(self) -> None:
+        """The mirror reads news headlines and may be wrong: the admin should check."""
+        today = self._now().astimezone(KYIV).date()
+        if self._on_suspended is not None and self._reported_on != today:
+            self._reported_on = today
+            await self._on_suspended(f"{KREM} {today}")
 
     def _recent(self, moment: datetime | None) -> bool:
         return moment is not None and self._now() - moment <= MAX_AGE
