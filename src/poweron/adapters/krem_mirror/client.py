@@ -142,8 +142,9 @@ class KremMirrorClient:
         self._cache_lock = asyncio.Lock()
         self._current: tuple[float, _Mirror | SourceError] | None = None
         self._newest: _Mirror | None = None
-        # ponytail: in memory, so after a restart an unsure mirror brings the schedule back.
-        self._shutdowns_since: datetime | None = None
+        # The flag may be gone for a run (the mirror switches between its sources, its news page
+        # fails), so shutdowns last an hour after it. ponytail: in memory, lost on a restart.
+        self._shutdowns_seen_at: datetime | None = None
         self._good_run_at: datetime | None = None
         self._bad_runs: set[int] = set()  # asked about once: GitHub allows 60 calls an hour
 
@@ -162,7 +163,7 @@ class KremMirrorClient:
             try:
                 slots = (
                     SUSPENDED_DAY
-                    if self._shutdowns_since
+                    if self._recent(self._shutdowns_seen_at)
                     else day_slots(_codes(f"GPV{plain_subqueue(cherg_gpv)}", day, groups))
                 )
             except ApiSchemaError as error:
@@ -214,19 +215,9 @@ class KremMirrorClient:
                 f"krem mirror: not updated since {mirror.lastUpdated}, "
                 f"last good run known: {self._good_run_at}"
             )
-        self._note_shutdowns(mirror)
-        return mirror
-
-    def _note_shutdowns(self, mirror: _Mirror) -> None:
-        """They last until the mirror says they are over or DTEK publishes a newer schedule."""
         if mirror.meta.emergency:
-            self._shutdowns_since = self._shutdowns_since or mirror.lastUpdated
-        elif mirror.meta.emergency is False or (
-            self._shutdowns_since
-            and mirror.fact.update is not None
-            and mirror.published_at() > self._shutdowns_since
-        ):
-            self._shutdowns_since = None
+            self._shutdowns_seen_at = self._now()
+        return mirror
 
     def _recent(self, moment: datetime | None) -> bool:
         return moment is not None and self._now() - moment <= MAX_AGE

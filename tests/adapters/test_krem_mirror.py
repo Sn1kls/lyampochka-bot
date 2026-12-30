@@ -114,31 +114,32 @@ def from_dtek(update: str) -> dict[str, Any]:
 
 @respx.mock
 @pytest.mark.parametrize(
-    ("later", "suspended"),
-    [
-        (from_backup(emergency=None), True),
-        (from_dtek("17.12.2026 10:37"), True),  # the cancelled schedule: DTEK's file has no flag
-        (from_dtek("17.12.2026 14:04"), False),
-        (from_backup(emergency=False), False),
-    ],
-    ids=["not sure", "old schedule", "new schedule", "over"],
+    "later",
+    [from_backup(emergency=None), from_backup(emergency=False), MIRROR],
+    ids=["not sure", "news not read", "DTEK's site"],
 )
-async def test_shutdowns_last_until_a_clear_end(
-    client: KremMirrorClient, clock: FakeClock, later: dict[str, Any], suspended: bool
+async def test_shutdowns_last_an_hour_after_the_mirror_last_reported_them(
+    clock: FakeClock, later: dict[str, Any]
 ) -> None:
     """Otherwise a mirror switching between its sources would push «Графік знову діє» each time."""
-    respx.get(URL).mock(
-        side_effect=[
-            httpx.Response(200, json=from_backup(emergency=True)),
-            httpx.Response(200, json=later),
-        ]
-    )
+    started = clock.monotonic()
 
+    def now() -> datetime:
+        return NOW + timedelta(seconds=clock.monotonic() - started)
+
+    client = KremMirrorClient(now=now, monotonic=clock.monotonic, sleep=clock.sleep)
+    route = respx.get(URL).respond(json=from_backup(emergency=True))
     await client.fetch_schedules(ADDRESS, "krem:1.1")
-    await clock.sleep(300)
-    today = (await client.fetch_schedules(ADDRESS, "krem:1.1"))[0]
 
-    assert (today.slots == SUSPENDED_DAY) is suspended
+    suspended = []
+    for minutes in (55, 10):
+        await clock.sleep(minutes * 60)
+        route.respond(json=later | {"lastUpdated": now().isoformat()})
+        [today, *_] = await client.fetch_schedules(ADDRESS, "krem:1.1")
+        suspended.append(today.slots == SUSPENDED_DAY)
+    await client.aclose()
+
+    assert suspended == [True, False]
 
 
 OLD_FILE = MIRROR | {"lastUpdated": (NOW - timedelta(hours=9)).isoformat()}
