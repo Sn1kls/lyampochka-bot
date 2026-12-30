@@ -9,6 +9,7 @@ import respx
 
 from poweron.adapters.krem_mirror.client import ACTIONS_URL, RUNS_URL, URL, KremMirrorClient
 from poweron.core.domain.models import KYIV, Address
+from poweron.core.domain.schedule import SUSPENDED_DAY
 from poweron.core.ports import ApiSchemaError, SourceUnavailable
 from tests.conftest import load_fixture
 from tests.fakes import FakeClock, blocks
@@ -66,6 +67,36 @@ async def test_half_hours_and_possible_outages(client: KremMirrorClient) -> None
         *("10", "0"),
         *("0", "10"),
     ]
+
+
+def from_backup(emergency: bool | None) -> dict[str, Any]:
+    """While DTEK's site does not answer, the mirror fills the file from a backup source."""
+    data = with_tomorrow(deepcopy(MIRROR["fact"]["data"][TODAY]))
+    data["fact"]["update"] = None
+    return data | {"meta": {"fallback": True, "emergency": emergency}}
+
+
+@respx.mock
+@pytest.mark.parametrize("emergency", [False, None])
+async def test_a_backup_schedule_is_dated_by_the_mirror(
+    client: KremMirrorClient, emergency: bool | None
+) -> None:
+    """`None`: the mirror is not sure, or only a part of the oblast is cut off."""
+    respx.get(URL).respond(json=from_backup(emergency))
+
+    today, _ = await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    assert today.created_at == datetime(2026, 12, 17, 14, 1, 36, 941000, tzinfo=KYIV)
+    assert blocks("".join(today.slots.values()))[0] == ("00:00", "04:00")
+
+
+@respx.mock
+async def test_emergency_shutdowns_suspend_every_day_of_the_file(client: KremMirrorClient) -> None:
+    respx.get(URL).respond(json=from_backup(emergency=True))
+
+    schedules = await client.fetch_schedules(ADDRESS, "krem:1.1")
+
+    assert [schedule.slots for schedule in schedules] == [SUSPENDED_DAY, SUSPENDED_DAY]
 
 
 OLD_FILE = MIRROR | {"lastUpdated": (NOW - timedelta(hours=9)).isoformat()}

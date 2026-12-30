@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ValidationError, field_validator
 from poweron.adapters.paced_http import PacedHttp
 from poweron.core.domain.models import KYIV, Address, DaySchedule
 from poweron.core.domain.providers import plain_subqueue
-from poweron.core.domain.schedule import day_slots
+from poweron.core.domain.schedule import SUSPENDED_DAY, day_slots
 from poweron.core.ports import ApiSchemaError, SourceError, SourceUnavailable
 
 # DTEK's own site challenges the server (docs/kyiv-notes.md), so schedules come from a mirror.
@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 class _Fact(BaseModel):
     data: dict[int, dict[str, dict[str, str]]]  # Unix time of Kyiv midnight → group → hour
-    update: str
+    update: str | None  # none in a backup schedule
 
     @field_validator("data", mode="before")
     @classmethod
@@ -58,9 +58,20 @@ class _Fact(BaseModel):
         return value
 
 
+class _Meta(BaseModel):
+    # Only with a backup schedule, read while DTEK's site does not answer; None: not sure.
+    emergency: bool | None = None
+
+
 class _Mirror(BaseModel):
     lastUpdated: AwareDatetime  # when the schedule last changed, not when it was last checked
     fact: _Fact
+    meta: _Meta = _Meta()
+
+    def published_at(self) -> datetime:
+        if self.fact.update is None:
+            return self.lastUpdated.astimezone(KYIV)
+        return _published_at(self.fact.update)
 
 
 class _Run(BaseModel):
@@ -124,7 +135,7 @@ class KremMirrorClient:
         self._now = now
         self._monotonic = monotonic
         self._cache_lock = asyncio.Lock()
-        self._current: tuple[float, _Fact | SourceError] | None = None
+        self._current: tuple[float, _Mirror | SourceError] | None = None
         self._newest: _Mirror | None = None
         self._good_run_at: datetime | None = None
         self._bad_runs: set[int] = set()  # asked about once: GitHub allows 60 calls an hour
@@ -134,15 +145,19 @@ class KremMirrorClient:
 
     async def fetch_schedules(self, address: Address, cherg_gpv: str) -> list[DaySchedule]:
         """The address is ignored: one file holds every group."""
-        fact = await self._fact()
+        mirror = await self._mirror()
         today = self._now().astimezone(KYIV).date()
         schedules: list[DaySchedule] = []
-        for midnight, groups in sorted(fact.data.items()):
+        for midnight, groups in sorted(mirror.fact.data.items()):
             day = datetime.fromtimestamp(midnight, UTC).astimezone(KYIV).date()
             if not groups or day not in (today, today + timedelta(days=1)):
                 continue
             try:
-                codes = _codes(f"GPV{plain_subqueue(cherg_gpv)}", day, groups)
+                slots = (
+                    SUSPENDED_DAY
+                    if mirror.meta.emergency
+                    else day_slots(_codes(f"GPV{plain_subqueue(cherg_gpv)}", day, groups))
+                )
             except ApiSchemaError as error:
                 # Days go in order: an unreadable tomorrow must not hide the today already read.
                 if not schedules:
@@ -153,17 +168,17 @@ class KremMirrorClient:
                 DaySchedule(
                     cherg_gpv=cherg_gpv,
                     day=day,
-                    created_at=_published_at(fact.update),
-                    slots=day_slots(codes),
+                    created_at=mirror.published_at(),
+                    slots=slots,
                 )
             )
         return schedules
 
-    async def _fact(self) -> _Fact:
+    async def _mirror(self) -> _Mirror:
         """A failure is kept as long as an answer: the other groups of a poll fail at once."""
         async with self._cache_lock:
             if self._current is None or self._monotonic() >= self._current[0]:
-                result: _Fact | SourceError
+                result: _Mirror | SourceError
                 try:
                     result = await self._fetch()
                 except SourceError as error:
@@ -174,7 +189,7 @@ class KremMirrorClient:
             raise type(found)(str(found))
         return found
 
-    async def _fetch(self) -> _Fact:
+    async def _fetch(self) -> _Mirror:
         response = await self._http.get(URL, {}, {"Accept": "application/json"}, json=True)
         try:
             mirror = _Mirror.model_validate(response.json())
@@ -192,7 +207,7 @@ class KremMirrorClient:
                 f"krem mirror: not updated since {mirror.lastUpdated}, "
                 f"last good run known: {self._good_run_at}"
             )
-        return mirror.fact
+        return mirror
 
     def _recent(self, moment: datetime | None) -> bool:
         return moment is not None and self._now() - moment <= MAX_AGE

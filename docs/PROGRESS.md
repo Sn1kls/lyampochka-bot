@@ -608,3 +608,10 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 - The Mac keeps every outages snapshot on the SSD, not only the switchings: only together they show whether a switching turns into an emergency. Pushes are decided again with a few weeks of it.
 - After the release: `make install-volyn-sync` on the Mac. Not before it: the old import skips the new kind, and refuses a snapshot that has nothing else.
 - Not known until the first wave: the real start, end and reason of such rows. A row without an expected end is sent with its start as the end.
+
+## 2026-12-30: Kyiv oblast: the mirror's backup schedule
+
+- An admin alert at the morning poll: `krem mirror: 1 format errors: fact.update: Input should be a valid string`. Since 06:55 UTC the mirror fills the file from a backup source when DTEK's site does not answer; such a schedule has no update time. The bot rejected it and kept showing the stored schedule, while the file said «Екстрені відключення. Плановий графік не діє».
+- Done: a backup schedule is read and dated by the mirror's own time. Its emergency flag suspends the day the way YASNO's status does: one push, no reminders, a push when the schedule is back (`docs/kyiv-notes.md`).
+- Decision: when the mirror is not sure («Графік може не діяти») the schedule stays, as it does for shutdowns in a part of the oblast.
+- Known limits: a schedule read from DTEK's site has no such flag, so «Графік знову діє» may come before the shutdowns end, if the site answers again during them.
