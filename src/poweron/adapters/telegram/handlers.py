@@ -712,7 +712,8 @@ async def show_day(
     day = now.astimezone(KYIV).date() + timedelta(days=callback_data.offset)
     viewed = _queue_of(subscription, callback_data.subqueue)
     views = await schedules.day(subscription, day, now, viewed)
-    text = render_day(subscription, views, day, now, [viewed] if viewed else None)
+    unpublished = await schedules.unpublished(subscription, day, now)
+    text = render_day(subscription, views, day, now, [viewed] if viewed else None, unpublished)
     if callback_data.offset == 0:
         text = await _with_outage(outages, subscription, now, text)
     await _respond(

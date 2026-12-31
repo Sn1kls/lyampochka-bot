@@ -164,6 +164,26 @@ async def test_the_hour_of_shutdowns_is_real_time_when_the_clocks_change(clock: 
     assert today.slots == SUSPENDED_DAY
 
 
+@respx.mock
+async def test_emergency_shutdowns_are_reported_once_a_day(clock: FakeClock) -> None:
+    reported: list[str] = []
+
+    async def report(details: str) -> None:
+        reported.append(details)
+
+    client = KremMirrorClient(
+        now=lambda: NOW, monotonic=clock.monotonic, sleep=clock.sleep, on_suspended=report
+    )
+    respx.get(URL).respond(json=from_backup(emergency=True))
+    await client.fetch_schedules(ADDRESS, "krem:1.1")
+    await client.fetch_schedules(ADDRESS, "krem:1.2")
+    await clock.sleep(300)  # the next poll
+    await client.fetch_schedules(ADDRESS, "krem:1.1")
+    await client.aclose()
+
+    assert reported == ["krem 2026-12-17"]
+
+
 OLD_FILE = MIRROR | {"lastUpdated": (NOW - timedelta(hours=9)).isoformat()}
 
 

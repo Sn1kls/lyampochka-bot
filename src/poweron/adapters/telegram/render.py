@@ -1,4 +1,4 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from html import escape
 from typing import Any
@@ -31,10 +31,10 @@ from poweron.core.domain.providers import (
     region_of,
 )
 from poweron.core.services.outage_pushes import PUSHED_KINDS
+from poweron.core.services.schedules import STALE_AFTER
 
 from . import texts
 
-STALE_AFTER = timedelta(minutes=30)
 # Their API's `dateCreate` is shown like on the oblenergo's site (docs/api-notes.md).
 PUBLISHED_AS_IS = {TOE, VOE}
 
@@ -202,14 +202,20 @@ def render_day(
     day: date,
     now: datetime,
     queues: Sequence[str] | None = None,
+    unpublished: Collection[str] = (),
 ) -> str:
-    """One block per queue in `queues` (default: the tracked ones), even if it has no data yet."""
+    """One block per queue in `queues` (default: the tracked ones), even if it has no data yet.
+
+    `unpublished`: the queues without data because the oblenergo published none for `day`.
+    """
     today = now.astimezone(KYIV).date()
     title = texts.DAY_TITLE.format(label=escape(subscription.label), day=_day_name(day, today))
     missing = texts.NO_SCHEDULE_TODAY if day <= today else texts.NO_SCHEDULE_TOMORROW
     by_queue = {view.cherg_gpv: view for view in views}
     shown = list(queues or subscription.tracked_subqueues)
     if not views and len(subscription.subqueues) <= 1:
+        if shown[0] in unpublished:
+            missing = _not_published(subscription, shown[0])
         return "\n\n".join([title, missing, _note(subscription.provider)])
     # The same for every queue of the subscription.
     limits = [render_limits(views[0], now)] if views and views[0].limited_to else []
@@ -220,7 +226,10 @@ def render_day(
     blocks = [
         _queue_block(by_queue[queue], day, now)
         if queue in by_queue
-        else [texts.SUBQUEUE.format(subqueue=subqueue_label(queue)), not_loaded]
+        else [
+            texts.SUBQUEUE.format(subqueue=subqueue_label(queue)),
+            _not_published(subscription, queue) if queue in unpublished else not_loaded,
+        ]
         for queue in shown
     ]
     if len(blocks) == 1:
@@ -228,6 +237,11 @@ def render_day(
         return "\n\n".join([f"{title}\n{header}", *rest, *footer])
     texts_per_queue = [f"{header}\n" + "\n\n".join(rest) for header, *rest in blocks]
     return "\n\n".join([title, *texts_per_queue, *footer])
+
+
+def _not_published(subscription: Subscription, queue: str) -> str:
+    gets_updates = subscription.notify_on_update and queue in subscription.tracked_subqueues
+    return texts.NOT_PUBLISHED_TODAY + (texts.WILL_WRITE if gets_updates else "")
 
 
 def _queue_block(view: DayView, day: date, now: datetime) -> list[str]:

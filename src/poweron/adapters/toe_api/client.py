@@ -109,6 +109,7 @@ class ToeClient:
         }
         headers = {"X-debug-key": base64.b64encode(address_path.encode()).decode()}
         response = await self._get("a_gpv_g", params, headers)
+        graphs = _validate(SCHEDULES_ADAPTER, response).member
         schedules = [
             DaySchedule(
                 cherg_gpv=requested,
@@ -116,10 +117,14 @@ class ToeClient:
                 created_at=graph.dateCreate,
                 slots=group.times,
             )
-            for graph in _validate(SCHEDULES_ADAPTER, response).member or []
+            for graph in graphs or []
             for key, group in graph.dataJson.items()
             if subqueue(key) == requested
         ]
+        if graphs is not None and not schedules:
+            # Only null means nothing published; the API no longer knows the address or has moved
+            # it to another subqueue.
+            raise ApiSchemaError(f"a_gpv_g: no {requested} in the answer for its address")
         return sorted(schedules, key=lambda schedule: schedule.day)
 
     async def cities(self) -> list[City]:
