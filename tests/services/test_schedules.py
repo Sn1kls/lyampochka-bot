@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -14,7 +15,7 @@ from poweron.core.domain.models import (
     Street,
     Subscription,
 )
-from poweron.core.services.schedules import Schedules
+from poweron.core.services.schedules import STALE_AFTER, Schedules
 from poweron.core.services.subscriptions import Subscriptions
 from tests.services.conftest import NOW, TODAY, TOMORROW, day_schedule
 
@@ -78,6 +79,55 @@ async def test_day_without_a_version_is_none(
     schedules: Schedules, subscription: Subscription
 ) -> None:
     assert await schedules.day(subscription, TOMORROW, NOW) == []
+
+
+async def test_a_queue_just_polled_without_a_schedule_is_unpublished(
+    repository: SqlRepository, schedules: Schedules, subscription: Subscription
+) -> None:
+    assert await schedules.unpublished(subscription, TODAY, NOW) == frozenset()  # never polled
+
+    await repository.mark_polled("4.1", NOW)
+
+    assert await schedules.unpublished(subscription, TODAY, NOW + STALE_AFTER) == {"4.1"}
+    late = NOW + STALE_AFTER + timedelta(minutes=1)
+    assert await schedules.unpublished(subscription, TODAY, late) == frozenset()
+    assert await schedules.unpublished(subscription, TOMORROW, NOW) == frozenset()
+
+
+async def test_a_poll_of_the_day_before_does_not_make_today_unpublished(
+    repository: SqlRepository, schedules: Schedules, subscription: Subscription
+) -> None:
+    await repository.mark_polled("4.1", kyiv(TODAY, 23, 58))
+
+    after_midnight = kyiv(TOMORROW, 0, 2)
+    assert await schedules.unpublished(subscription, TOMORROW, after_midnight) == frozenset()
+
+
+async def test_a_poll_before_the_address_was_added_does_not_count(
+    repository: SqlRepository, schedules: Schedules, subscription: Subscription
+) -> None:
+    # Polling would not push the first schedule to this subscriber either.
+    await repository.mark_polled("4.1", NOW - timedelta(minutes=1))
+
+    assert await schedules.unpublished(subscription, TODAY, NOW) == frozenset()
+
+
+async def test_a_schedule_stored_since_the_view_was_read_is_not_unpublished(
+    repository: SqlRepository, schedules: Schedules, subscription: Subscription
+) -> None:
+    await save(repository, day_schedule())
+    await repository.mark_polled("4.1", NOW)
+
+    assert await schedules.unpublished(subscription, TODAY, NOW) == frozenset()
+
+
+async def test_an_empty_day_in_another_region_is_not_called_unpublished(
+    repository: SqlRepository, schedules: Schedules, subscription: Subscription
+) -> None:
+    volyn = replace(subscription, subqueues=("voe:4.1",), tracked_subqueues=("voe:4.1",))
+    await repository.mark_polled("voe:4.1", NOW)
+
+    assert await schedules.unpublished(volyn, TODAY, NOW) == frozenset()
 
 
 async def test_next_event_within_today(
