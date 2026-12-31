@@ -109,14 +109,9 @@ async def test_each_poll_gets_a_new_url_to_bypass_the_cdn(
     assert len(set(urls)) == len(urls)
 
 
-@pytest.mark.parametrize(
-    "body",
-    [hydra_collection(None), hydra_collection([])],
-    ids=["null when nothing published", "[] without key"],
-)
 @respx.mock
-async def test_empty_answers_mean_no_schedules(client: ToeClient, body: dict[str, Any]) -> None:
-    respx.get(f"{API}/a_gpv_g").respond(json=body)
+async def test_null_means_nothing_published(client: ToeClient) -> None:
+    respx.get(f"{API}/a_gpv_g").respond(json=hydra_collection(None))
     assert await client.fetch_schedules(SADOVA_1, "4.1") == []
 
 
@@ -142,14 +137,22 @@ async def test_only_the_requested_subqueue_is_returned(client: ToeClient) -> Non
     assert [schedule.cherg_gpv for schedule in result] == ["4.1#x"]
 
 
+@pytest.mark.parametrize(
+    "members",
+    [[], [member()], [member() | {"dataJson": []}]],
+    ids=["unknown address", "another subqueue", "php empty map"],
+)
+@respx.mock
+async def test_an_answer_without_the_subqueue_is_an_error_not_an_empty_day(
+    client: ToeClient, members: list[Any]
+) -> None:
+    respx.get(f"{API}/a_gpv_g").respond(json=hydra_collection(members))
+    with pytest.raises(ApiSchemaError, match="no 4.2"):
+        await client.fetch_schedules(SADOVA_1, "4.2")
+
+
 async def test_no_request_for_a_building_without_schedule(client: ToeClient) -> None:
     assert await client.fetch_schedules(SADOVA_1, "Не входить") == []
-
-
-@respx.mock
-async def test_php_empty_data_json_means_no_subqueues(client: ToeClient) -> None:
-    respx.get(f"{API}/a_gpv_g").respond(json=hydra_collection([member() | {"dataJson": []}]))
-    assert await client.fetch_schedules(SADOVA_1, "4.1") == []
 
 
 @pytest.mark.parametrize(

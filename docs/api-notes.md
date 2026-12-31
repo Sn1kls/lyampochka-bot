@@ -11,7 +11,8 @@ and by reading the site client bundle `https://poweron.toe.com.ua/static/js/main
    keep one representative address (`cityId/streetId/buildingName`) per `cherg_gpv`, e.g. from any subscription.
    Caching by subqueue (SPEC §3.1) still holds: every address of one subqueue gets identical data.
 3. **Cloudflare caches `/a_gpv_g` by URL for up to 2 h** (`s-maxage=7200`). See "Caching" — open question for the owner.
-4. Empty results come in two shapes: `"hydra:member": null` and `"hydra:member": []`.
+4. Empty results come in two shapes: `"hydra:member": null` (nothing published) and `"hydra:member": []` (no key, or an
+   address the API does not know; checked 2026-12-31 with a made-up building and street).
 
 ## Slot semantics (SPEC §2.3.1) — confirmed from the site client and visually
 
@@ -108,9 +109,12 @@ Each line is a separate cache-miss request (unique URL) for Ternopil, vul. Sadov
 
 - 17:45 Kyiv on 2026-10-17: **one** member (today only) — tomorrow not published yet. The site then shows only today.
 - Two members: order not guaranteed; the site picks "tomorrow" as the one with the later `dateGraph`. Do the same.
-- Window with no graphs (+30 days): `"hydra:member": null`, `"hydra:totalItems": 0` → treat `null` as `[]`.
+- Window with no graphs (+30 days): `"hydra:member": null`, `"hydra:totalItems": 0` → no schedules. The same for a
+  known address on 2026-12-31, a day nothing was published for. `[]` is not an empty day but an unknown address: an error.
 - Widening `after` to 7 days ago still returns only today: the endpoint serves only "actual" graphs, no history.
-- A day without outages: not observed yet (expected all `"0"`); handle both all-`"0"` and absent member.
+- A day without outages comes in both shapes (December 2026, the six Ternopil queues in the bot): all `"0"` for every
+  queue on 26 and 28–30 December, and no graph at all on 24, 25, 27 and 31 December. That an absent day means no
+  outages is our reading (its neighbours are all `"0"`), the API does not say so.
 
 ## `chergGpv` values (SPEC §2.3.6)
 

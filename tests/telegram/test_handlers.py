@@ -815,6 +815,20 @@ async def test_next_starts_with_an_emergency_outage_on_the_building(emergency_ch
     assert emergency_chat.sent_texts()[-1].startswith("⚠️ <b>Зараз аварійне відключення</b>")
 
 
+async def test_an_empty_day_after_a_fresh_poll_is_shown_as_not_published(
+    chat: Chat, repository: SqlRepository
+) -> None:
+    await add_address(chat, "5")
+    await chat.press_button(texts.BUTTON_SAVE)
+    [subscription] = await repository.all_subscriptions()
+    for queue in subscription.subqueues:
+        await repository.mark_polled(queue, datetime.now(UTC))
+
+    await chat.press(keyboards.DayChoice(subscription_id=1, offset=0))
+
+    assert texts.NOT_PUBLISHED_TODAY in chat.edited_texts()[-1]
+
+
 async def test_only_todays_schedule_shows_the_emergency_outage(emergency_chat: Chat) -> None:
     await add_address(emergency_chat, "5")
     await emergency_chat.press_button(texts.BUTTON_SAVE)

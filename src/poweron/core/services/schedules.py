@@ -3,9 +3,14 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from poweron.core.domain.models import KYIV, DayView, Interval, NextEvent, SlotState, Subscription
+from poweron.core.domain.providers import TOE
 from poweron.core.domain.schedule import ON_CODE, SUSPENDED_DAY, merge, parse_slots, sure
 from poweron.core.ports import Repository
 from poweron.core.services.districts import Districts
+
+STALE_AFTER = timedelta(minutes=30)
+# Where a day without a schedule was seen to mean no outages (docs/api-notes.md).
+UNPUBLISHED_MEANS_LIGHT = {TOE}
 
 
 class Schedules:
@@ -29,6 +34,27 @@ class Schedules:
         views = [await self._view(queue, day, spared=spared) for queue in queues]
         limited_to = limits.districts if limits else ()
         return [replace(view, limited_to=limited_to) for view in views if view is not None]
+
+    async def unpublished(
+        self, subscription: Subscription, day: date, now: datetime
+    ) -> frozenset[str]:
+        """The building's subqueues that the oblenergo published no schedule for today."""
+        today = now.astimezone(KYIV).date()
+        if day != today or subscription.provider not in UNPUBLISHED_MEANS_LIGHT:
+            return frozenset()
+        queues = set()
+        for queue in subscription.subqueues:
+            # The poll first: the worker marks it after storing, so a fresh one hides no version.
+            polled_at = await self._repository.polled_at(queue)
+            if (
+                polled_at is not None
+                and polled_at >= subscription.created_at
+                and polled_at.astimezone(KYIV).date() == today
+                and now - polled_at <= STALE_AFTER
+                and await self._repository.latest_version(queue, day) is None
+            ):
+                queues.add(queue)
+        return frozenset(queues)
 
     async def _view(self, cherg_gpv: str, day: date, *, spared: bool) -> DayView | None:
         version = await self._repository.latest_version(cherg_gpv, day)

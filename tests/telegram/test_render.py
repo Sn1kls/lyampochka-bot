@@ -174,6 +174,34 @@ def test_render_day_without_tomorrow_says_it_is_not_published_yet() -> None:
     )
 
 
+def test_an_unpublished_day_says_so_and_promises_a_message() -> None:
+    text = render_day(SUBSCRIPTION, [], DAY, NOW, unpublished={"4.1#7"})
+
+    assert texts.NOT_PUBLISHED_TODAY + texts.WILL_WRITE in text
+    assert texts.NO_SCHEDULE_TODAY in render_day(SUBSCRIPTION, [], DAY, NOW)
+
+
+def test_no_message_is_promised_to_those_who_will_not_get_it() -> None:
+    muted = replace(SUBSCRIPTION, notify_on_update=False)
+    untracked = replace(SUBSCRIPTION, subqueues=("4.1", "2.2"), tracked_subqueues=("4.1",))
+
+    for text in (
+        render_day(muted, [], DAY, NOW, unpublished={"4.1#7"}),
+        render_day(untracked, [], DAY, NOW, ["2.2"], unpublished={"2.2"}),
+    ):
+        assert texts.NOT_PUBLISHED_TODAY in text
+        assert texts.WILL_WRITE not in text
+
+
+def test_only_the_unpublished_queue_is_called_so() -> None:
+    subscription = replace(SUBSCRIPTION, subqueues=("2.2", "4.1"), tracked_subqueues=("2.2", "4.1"))
+
+    text = render_day(subscription, [], DAY, NOW, unpublished={"4.1"})
+
+    assert f"Підчерга 2.2\n{texts.QUEUE_NOT_LOADED}" in text
+    assert f"Підчерга 4.1\n{texts.NOT_PUBLISHED_TODAY}" in text
+
+
 def test_render_day_warns_when_the_data_was_last_checked_long_ago() -> None:
     view = DayView("4.1#7", DAY, parse_slots(fixture_slots(), DAY), PUBLISHED, PUBLISHED)
     fresh = render_day(SUBSCRIPTION, [view], DAY, PUBLISHED + timedelta(minutes=30))

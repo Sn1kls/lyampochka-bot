@@ -621,3 +621,13 @@ Newest entry at the bottom. Each entry: date, phase, done, decisions, open quest
 
 - Done: the admin gets the same «екстрені відключення» alert for Kyiv oblast as for YASNO's regions, once a day (again after a restart). The text no longer names YASNO.
 - Why: the mirror reads the shutdowns from news headlines and may be wrong, while users get a push and lose their reminders for the day.
+
+## 2026-12-31: Ternopil: a day without a schedule
+
+- Asked by the owner: the bot said «Графіка на цей день поки немає» for 31 December. It was right, the oblenergo had published nothing, but the text sounds as if the bot failed to load it.
+- Done: when the queue was polled successfully within 30 minutes and on the same day, today's «Графік» says that the oblenergo has not published a schedule and that this usually means no scheduled outages. After an older poll, or none, the old text stays. «Якщо з'явиться – напишу» is promised only to those who get the updates of that queue.
+- Core decides it (`Schedules.unpublished`), so another client will not repeat the rule.
+- Also fixed: an answer without the queue asked for (the address was moved to another one, or the API does not know it: `[]` instead of `null`) counted as «nothing published». Now such a poll fails and the admin is alerted. The daily re-check fixes an address that was moved.
+- Known limit: a building that left the schedules altogether keeps its stored queue, so if the bot polls the queue through it, the poll keeps failing for everyone in the queue until the subscription is removed. Before, the same happened silently; now the admin gets an `API_SCHEMA` alert every hour, which also hides another region's one in that hour. Open: poll through the next subscriber's address.
+- Decision: Ternopil only. Whether an empty day means the same in the other regions is not checked.
+- «Usually» is on purpose: the API does not say why a day is absent (`docs/api-notes.md`).
